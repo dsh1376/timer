@@ -10,12 +10,12 @@ async function asciiPainting(work, container) {
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', work.alt)
   const ctx = canvas.getContext('2d')
-  const ratio = sample.height / sample.width
+  const ratio = 1 / work.aspect
   let lastColumns
 
   function draw() {
-    const available = Math.min(container.clientWidth, container.clientHeight / ratio)
-    const columns = Math.max(52, Math.min(156, Math.round(available / 6.6)))
+    const available = Math.max(container.clientWidth, container.clientHeight / ratio)
+    const columns = Math.max(64, Math.min(sample.width, Math.round(available / 5.1)))
     if (columns === lastColumns) return
     lastColumns = columns
     const rows = Math.round(columns * ratio / 1.5)

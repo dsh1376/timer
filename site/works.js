@@ -1,6 +1,8 @@
 const works = [
   {
     id: 'cypresses',
+    widths: [800, 1200, 2000, 2880],
+    aspect: 2880 / 2242,
     title: '麦田与柏树',
     date: '1889',
     artist: '文森特·梵高',
@@ -10,6 +12,8 @@ const works = [
   },
   {
     id: 'bridge',
+    widths: [1000, 1552, 2560],
+    aspect: 2560 / 2064,
     title: '日本桥',
     date: '1899',
     artist: '克洛德·莫奈',
@@ -19,6 +23,8 @@ const works = [
   },
   {
     id: 'wave',
+    widths: [1000, 1552, 2560],
+    aspect: 2560 / 1721,
     title: '神奈川冲浪里',
     date: '约 1830–1832',
     artist: '葛饰北斋',
@@ -28,6 +34,8 @@ const works = [
   },
   {
     id: 'paris',
+    widths: [1000, 1552],
+    aspect: 1552 / 1189,
     title: '巴黎街道，雨天',
     date: '1877',
     artist: '古斯塔夫·卡耶博特',
@@ -37,6 +45,8 @@ const works = [
   },
   {
     id: 'plum',
+    widths: [1000, 1552, 1796],
+    aspect: 1796 / 1678,
     title: '月下赏梅图',
     date: '南宋，13 世纪初',
     artist: '马远',
@@ -46,6 +56,8 @@ const works = [
   },
   {
     id: 'apples',
+    widths: [1000, 1552, 2560],
+    aspect: 2560 / 2049,
     title: '一篮苹果',
     date: '约 1893',
     artist: '保罗·塞尚',
@@ -55,6 +67,8 @@ const works = [
   },
   {
     id: 'sunday',
+    widths: [1000, 1552, 2560],
+    aspect: 2560 / 1720,
     title: '大碗岛的星期天下午',
     date: '1884–1886',
     artist: '乔治·修拉',
@@ -64,6 +78,8 @@ const works = [
   },
   {
     id: 'moon',
+    widths: [1000, 1552, 2560],
+    aspect: 2560 / 2040,
     title: '两人观月',
     date: '约 1825–1830',
     artist: '卡斯帕·大卫·弗里德里希',

@@ -40,7 +40,11 @@
           </svg>
         </button>
       </nav>
-      <button id="render" type="button">原画</button>
+      <button id="render" type="button" role="switch" aria-checked="true" aria-label="ASCII 字符画">
+        <span data-mode="original">原画</span>
+        <span class="track"></span>
+        <span data-mode="ascii">ASCII</span>
+      </button>
       <button id="motion" type="button" aria-label="显示皮球" title="显示皮球">
         <img src="./ball.svg" width="18" height="18" alt="">
       </button>

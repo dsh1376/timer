@@ -14,6 +14,7 @@ let ascii = true
 let pending
 let advanceTimer
 let playing = true
+let wipe
 
 function describe(work) {
   position.textContent = `${number(current + 1)} / ${number(works.length)}`
@@ -34,20 +35,31 @@ async function originalPainting(work) {
   const picture = document.createElement('picture')
   const source = document.createElement('source')
   const img = new Image()
-  const first = work === works[0]
-  const base = first ? './cypresses' : `./art/${work.id}`
-  const widths = first ? [800, 1200, 2000] : [1000, 1552]
+  const base = work.id === 'cypresses' ? './cypresses' : `./art/${work.id}`
+  picture.redraw = () => {
+    const width = Math.max(artwork.clientWidth, artwork.clientHeight * work.aspect)
+    source.sizes = `${Math.ceil(width)}px`
+  }
+  picture.redraw()
   source.type = 'image/avif'
-  source.sizes = '(orientation: portrait) 100vw, 58vw'
-  source.srcset = widths.map(w => `${base}-${w}.avif ${w}w`).join(', ')
+  source.srcset = work.widths.map(w => `${base}-${w}.avif ${w}w`).join(', ')
   picture.append(source, img)
   img.alt = work.alt
   img.src = `${base}.webp`
   await img.decode()
+  img.addEventListener('load', () => {
+    if (picture === artwork.lastElementChild && artwork.childElementCount === 1) {
+      scene.attach(work.id, picture)
+    }
+  })
   return picture
 }
 
-new ResizeObserver(() => artwork.lastElementChild?.redraw?.()).observe(artwork)
+new ResizeObserver(() => {
+  const visible = artwork.lastElementChild
+  visible?.redraw()
+  if (artwork.childElementCount === 1) scene.attach(visible.dataset.work, visible)
+}).observe(artwork)
 
 function playScene() {
   layer.hidden = reduced.matches || artwork.childElementCount !== 1
@@ -55,14 +67,22 @@ function playScene() {
 }
 
 function reveal(next, switching, id) {
-  const previous = artwork.lastElementChild
+  const previous = wipe?.playbackRate < 0 ? artwork.firstElementChild : artwork.lastElementChild
+  wipe?.cancel()
+  wipe = null
+  next.dataset.work = id
   scene.sync(false)
   layer.hidden = true
   artwork.replaceChildren(next)
   function ready() {
     if (artwork.lastElementChild !== next) return
-    previous?.remove()
-    scene.attach(id, next)
+    const visible = wipe?.playbackRate < 0 ? previous : next
+    wipe = null
+    if (visible === previous) next.remove()
+    else previous?.remove()
+    visible.removeAttribute('aria-hidden')
+    layer.dataset.work = id
+    scene.attach(id, visible)
     playScene()
   }
   if (!previous || reduced.matches) return ready()
@@ -70,16 +90,25 @@ function reveal(next, switching, id) {
   artwork.prepend(previous)
   const animation = switching
     ? next.animate([
-        { clipPath: 'inset(0 100% 0 0)' },
+        { clipPath: ascii ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' },
         { clipPath: 'inset(0 0% 0 0)' },
-      ], { duration: 580, easing: 'cubic-bezier(.45,0,.2,1)' })
-    : next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 340 })
+      ], { duration: 460, easing: 'cubic-bezier(.35,0,.15,1)' })
+    : next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 540, easing: 'ease-in-out' })
+  if (switching) wipe = animation
   animation.onfinish = ready
 }
 
 async function show(index, asText, automatic = false) {
   clearTimeout(advanceTimer)
   status.hidden = true
+  render.setAttribute('aria-checked', String(asText))
+  if (wipe && index === current && asText !== ascii) {
+    pending = null
+    wipe.reverse()
+    ascii = asText
+    schedule()
+    return
+  }
   if (artwork.childElementCount && index === current && asText === ascii) {
     pending = null
     schedule()
@@ -100,11 +129,11 @@ async function show(index, asText, automatic = false) {
     reveal(next, asText !== ascii, work.id)
     current = index
     ascii = asText
-    render.textContent = ascii ? '原画' : 'ASCII'
     describe(work)
     status.hidden = true
   } catch (error) {
     if (pending !== request) return
+    render.setAttribute('aria-checked', String(ascii))
     console.error('画作加载失败', work.title, error)
     status.textContent = '加载失败，请重新切换画作。'
     status.hidden = false
@@ -133,7 +162,12 @@ function updatePlayback() {
   schedule()
 }
 
-render.addEventListener('click', () => show(current, !(pending?.asText ?? ascii)))
+render.addEventListener('click', event => {
+  const mode = event.target.dataset.mode
+  const selected = pending?.asText ?? ascii
+  const asText = mode ? mode === 'ascii' : !selected
+  if (asText !== selected) show(current, asText)
+})
 autoplay.addEventListener('click', () => {
   playing = !playing
   updatePlayback()

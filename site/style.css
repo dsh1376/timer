@@ -43,8 +43,16 @@ body {
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: contain;
+  object-fit: cover;
+  object-position: var(--focus, center);
 }
+
+/* Use the same framing for each painting, its glyphs and its animated layer. */
+[data-work="cypresses"] { --focus: 78% 55%; }
+[data-work="wave"] { --focus: 47% 37%; }
+[data-work="paris"] { --focus: 65% 46%; }
+[data-work="sunday"] { --focus: 82% 50%; }
+[data-work="moon"] { --focus: 30% 50%; }
 
 .ball {
   position: absolute;
@@ -159,7 +167,47 @@ button {
 }
 
 [hidden] { display: none; }
-#render { padding: 0; width: 54px; font-size: 15px; }
+#render {
+  display: flex;
+  align-items: center;
+  width: auto;
+  padding: 0;
+  font-size: 14px;
+  white-space: nowrap;
+  color: #657069;
+}
+
+#render [data-mode] { padding: 0 9px; line-height: 44px; }
+#render[aria-checked="false"] [data-mode="original"],
+#render[aria-checked="true"] [data-mode="ascii"] { color: #192c25; }
+
+.track {
+  flex: none;
+  width: 38px;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: #778078;
+}
+
+.track::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fffdf6;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 24%);
+}
+
+#render[aria-checked="true"] .track { background: #192c25; }
+#render[aria-checked="true"] .track::before { transform: translateX(100%); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .track { transition: background-color 180ms ease; }
+  .track::before { transition: transform 240ms cubic-bezier(.2,0,0,1); }
+  #render [data-mode] { transition: color 180ms ease; }
+}
 #motion img { display: block; margin: auto; }
 #caption a {
   width: fit-content;
@@ -233,9 +281,29 @@ button:active { transform: scale(0.96); }
   #caption .history { font-size: 14px; line-height: 1.55; margin-top: 0.35em; }
 }
 
-@container (max-width: 325px) {
-  header { margin-inline: -8px; }
+@container (max-width: 395px) {
+  header { margin-inline: -10px; }
   nav { font-size: 12px; }
+  header button { width: 40px; padding: 10px; }
+  #render { font-size: 13px; }
+  #render [data-mode] { padding-inline: 6px; }
+}
+
+@container (max-width: 359px) {
+  header { margin-inline: -14px; }
+  #position { word-spacing: -0.5em; }
+  #render { font-size: 12px; }
+  #render [data-mode] { padding-inline: 3px; }
+  .track { width: 32px; padding: 2px; }
+  .track::before { width: 14px; height: 14px; }
+}
+
+@container (max-width: 317px) {
+  #position { display: none; }
+  #render { margin-right: auto; }
+}
+
+@container (max-width: 275px) {
+  header { margin-inline: calc(6px - var(--inset)); }
   header button { width: 36px; padding: 8px; }
-  #render { width: 44px; font-size: 14px; }
 }
