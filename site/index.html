@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#051643">
+  <title>时光记 · 自 2026 年 11 月 7 日起</title>
+  <link rel="icon" href="./hourglass.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <picture>
+    <source media="(max-aspect-ratio: 4/5)" srcset="./lake-portrait.webp">
+    <img class="sky" src="./lake.webp" width="1672" height="941" fetchpriority="high" alt="">
+  </picture>
+  <header>
+    <div class="brand"><img src="./hourglass.svg" width="28" height="28" alt="">时光记</div>
+    <button id="fullscreen" type="button" hidden aria-label="进入全屏" title="进入全屏">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path class="expand" d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>
+        <path class="shrink" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>
+      </svg>
+    </button>
+  </header>
+  <main>
+    <h1><span>自 <time datetime="2026-11-07T00:00:00+08:00" title="北京时间 00:00">2026 年 11 月 7 日</time> 起</span></h1>
+    <div class="clock" role="timer" aria-label="已过去的时间">
+      <div><span>00</span>天</div>
+      <div><span>00</span>时</div>
+      <div><span>00</span>分</div>
+      <div><span>00</span>秒</div>
+    </div>
+    <noscript>请启用 JavaScript 查看已过去的时间。</noscript>
+  </main>
+</body>
+</html>
