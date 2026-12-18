@@ -1,7 +1,7 @@
 const works = [
   {
     id: 'cypresses',
-    widths: [800, 1200, 2000, 2880],
+    widths: [800, 1200, 1552, 2000, 2400, 2880],
     aspect: 2880 / 2242,
     title: '麦田与柏树',
     date: '1889',

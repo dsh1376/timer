@@ -35,7 +35,8 @@ body {
   background: #091210;
 }
 
-#artwork, #artwork > * { position: absolute; inset: 0; background: #091210; }
+#preview, #artwork, #artwork > * { position: absolute; inset: 0; }
+#artwork > * { background: #091210; }
 .scene { position: absolute; inset: 0; pointer-events: none; }
 .scene[hidden] { display: none; }
 

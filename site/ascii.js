@@ -3,7 +3,7 @@ const asciiFont = 'bold 23px OpenMono, monospace'
 
 async function asciiPainting(work, container) {
   const sample = new Image()
-  sample.src = 'data:image/webp;base64,' + samples[work.id]
+  sample.src = samples[work.id] ? 'data:image/webp;base64,' + samples[work.id] : `./art/${work.id}-sample.webp`
   await sample.decode()
 
   const canvas = document.createElement('canvas')

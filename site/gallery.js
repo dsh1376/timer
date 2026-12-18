@@ -10,7 +10,7 @@ const interval = 30_000
 let current = 0
 let ascii = render.getAttribute('aria-checked') === 'true'
 let pending
-let advanceTimer
+let advanceTimer, preloadTimer, upcoming
 let playing = true
 let wipe
 let frameId, previousTime
@@ -26,15 +26,28 @@ function describe(work) {
 
 function schedule() {
   clearTimeout(advanceTimer)
-  if (playing && !document.hidden && !pending) {
-    advanceTimer = setTimeout(() => turn(1, true), interval)
-  }
+  clearTimeout(preloadTimer)
+  if (!playing || document.hidden || pending) return
+  advanceTimer = setTimeout(() => turn(1, true), interval)
+  const connection = navigator.connection
+  if (ascii || connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType)) return
+  const work = works[(current + 1) % works.length]
+  if (upcoming?.work === work) return
+  preloadTimer = setTimeout(() => {
+    const ready = originalPainting(work, 'low').catch(error => {
+      if (upcoming?.work === work) upcoming = null
+      console.warn('预载画作失败，展示时重试', work.title, error)
+      return null
+    })
+    upcoming = { work, ready }
+  }, 800)
 }
 
-async function originalPainting(work) {
+async function originalPainting(work, priority = 'high') {
   const picture = document.createElement('picture')
   const source = document.createElement('source')
   const img = new Image()
+  img.fetchPriority = priority
   const base = work.id === 'cypresses' ? './cypresses' : `./art/${work.id}`
   picture.redraw = () => {
     const width = Math.max(artwork.clientWidth, artwork.clientHeight * work.aspect)
@@ -49,6 +62,16 @@ async function originalPainting(work) {
   img.src = `${base}.webp`
   await img.decode()
   return picture
+}
+
+async function takeOriginal(work) {
+  const cached = upcoming
+  upcoming = null
+  if (cached?.work === work) {
+    const picture = await cached.ready
+    if (picture) return picture
+  }
+  return originalPainting(work)
 }
 
 new ResizeObserver(() => {
@@ -71,7 +94,7 @@ function playScene() {
     for (const animation of artwork.getAnimations({ subtree: true })) animation.finish()
   }
   for (const frame of artwork.children) frame.lastElementChild.hidden = reduced.matches
-  if (!playing || reduced.matches || document.hidden) return
+  if (!playing || reduced.matches || document.hidden || !artwork.childElementCount) return
   previousTime = performance.now()
   frameId = requestAnimationFrame(tickScenes)
 }
@@ -86,12 +109,12 @@ function mount(media, id, start) {
   frame.start = start
   frame.append(media, layer)
   artwork.append(frame)
+  preview.remove()
   const scene = createScene(layer, media, id)
   frame.paint = () => scene.draw(clock - start)
   function refresh() {
     if (!frame.isConnected) return
-    scene.resize()
-    if (!reduced.matches) frame.paint()
+    if (scene.resize() && !reduced.matches) frame.paint()
   }
   frame.resize = () => {
     media.redraw()
@@ -99,6 +122,7 @@ function mount(media, id, start) {
   }
   media.querySelector('img')?.addEventListener('load', refresh)
   frame.resize()
+  if (artwork.childElementCount === 1) playScene()
   return frame
 }
 
@@ -147,6 +171,8 @@ function reveal(media, switching, id) {
 
 async function show(index, asText, automatic = false) {
   clearTimeout(advanceTimer)
+  clearTimeout(preloadTimer)
+  if (asText) upcoming = null
   status.hidden = true
   render.setAttribute('aria-checked', String(asText))
   if (wipe && index === current && asText !== ascii) {
@@ -166,12 +192,12 @@ async function show(index, asText, automatic = false) {
   const request = { index, asText, automatic }
   pending = request
   const loading = setTimeout(() => {
-    if (pending !== request || automatic) return
+    if (pending !== request || automatic || (preview.isConnected && index === 0)) return
     status.textContent = '正在加载画作…'
     status.hidden = false
   }, 400)
   try {
-    const next = asText ? await asciiPainting(work, artwork) : await originalPainting(work)
+    const next = asText ? await asciiPainting(work, artwork) : await takeOriginal(work)
     if (pending !== request) return
     reveal(next, asText !== ascii, work.id)
     current = index
@@ -246,6 +272,12 @@ painting.addEventListener('pointerup', event => {
 })
 painting.addEventListener('pointercancel', () => { swipe = null })
 
+const preview = new Image()
+preview.id = 'preview'
+preview.alt = ''
+preview.dataset.work = works[0].id
+preview.src = 'data:image/webp;base64,' + samples[works[0].id]
+painting.prepend(preview)
 describe(works[0])
 updatePlayback()
 show(current, ascii)

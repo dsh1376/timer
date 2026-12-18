@@ -37,12 +37,34 @@ function createScene(layer, media, id) {
     }
   }
 
+  // Rasterize each symbol once per painting, then vary only its opacity.
+  const symbols = new Map()
+  function stamp(char, color) {
+    const key = char + color
+    if (!symbols.has(key)) {
+      const glyph = document.createElement('canvas')
+      glyph.width = 16
+      glyph.height = 24
+      const c = glyph.getContext('2d')
+      c.fillStyle = '#091210'
+      c.fillRect(0, 0, 16, 24)
+      c.font = asciiFont
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillStyle = color
+      c.fillText(char, 8, 12)
+      symbols.set(key, glyph)
+    }
+    return symbols.get(key)
+  }
+
   // Keep the grid still. A wave of changing glyphs follows each stroke.
   function glyphsIn(x, y, rx, ry) {
     const w = 1000 / media.columns
     const h = 1000 / media.rows
     const wheat = id === 'cypresses' && y > 700
-    const symbols = wheat ? 'i!;v' : id === 'bridge' ? '=:.-' : 'coO:'
+    const chars = wheat ? 'i!;v' : id === 'bridge' ? '=:.-' : 'coO:'
+    const stamps = [...chars].map(char => stamp(char, wheat ? '#ffd576' : '#ecf5ed'))
     const cells = []
     for (let row = Math.max(0, Math.floor((y - ry) / h)); row < Math.min(media.rows, (y + ry) / h); row++) {
       for (let col = Math.max(0, Math.floor((x - rx) / w)); col < Math.min(media.columns, (x + rx) / w); col++) {
@@ -52,7 +74,7 @@ function createScene(layer, media, id) {
         const v = (py - y) / ry
         const weight = 1 - u * u - v * v
         if (weight <= 0 || seed(row * media.columns + col) > 0.22) continue
-        cells.push({ px, py, weight, phase: wheat ? 3 * u : 4 * v + 1.2 * u, symbol: symbols[(row + col) % symbols.length] })
+        cells.push({ px, py, weight, phase: wheat ? 3 * u : 4 * v + 1.2 * u, glyph: stamps[(row + col) % stamps.length] })
       }
     }
     return (dx, dy, angle = 0) => {
@@ -62,26 +84,28 @@ function createScene(layer, media, id) {
         const pulse = cos(cell.phase - offset)
         if (pulse < 0) continue
         ctx.globalAlpha = cell.weight * pulse * 0.88
-        ctx.fillStyle = '#091210'
-        ctx.fillRect(cell.px - w / 2, cell.py - h / 2, w, h)
-        ctx.fillStyle = wheat ? '#ffd576' : '#ecf5ed'
-        ctx.fillText(cell.symbol, cell.px, cell.py)
+        ctx.drawImage(cell.glyph, cell.px - w / 2, cell.py - h / 2, w, h)
       }
       ctx.restore()
     }
   }
 
-  let patches
+  let patches, lastSource
   function resize() {
     const ratio = img ? img.naturalHeight / img.naturalWidth : media.height / media.width
     const width = Math.max(layer.parentElement.clientWidth, layer.parentElement.clientHeight / ratio)
-    layer.width = Math.max(1, Math.min(2304, Math.ceil(width * devicePixelRatio)))
-    layer.height = Math.round(layer.width * ratio)
+    const pixels = Math.max(1, Math.min(2304, Math.ceil(width * devicePixelRatio)))
+    const source = img ? img.currentSrc : media.columns
+    if (patches && layer.width === pixels && lastSource === source) return false
+    lastSource = source
+    layer.width = pixels
+    layer.height = Math.round(pixels * ratio)
     ctx.setTransform(layer.width / 1000, 0, 0, layer.height / 1000, 0, 0)
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.font = 'bold ' + Math.min(20, 1340 / (media.columns || 100)) + 'px OpenMono, monospace'
     patches = []
+    return true
   }
 
   function drift(index, x, y, rx, ry, dx, dy, angle) {
@@ -89,18 +113,23 @@ function createScene(layer, media, id) {
     patches[index](dx, dy, angle)
   }
 
+  const lights = new Map()
   function glow(x, y, rx, ry, color, strength) {
     if (strength < 0.002) return
-    ctx.save()
-    ctx.translate(x, y)
-    ctx.scale(rx, ry)
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
-    g.addColorStop(0, color)
-    g.addColorStop(1, 'transparent')
-    ctx.fillStyle = g
+    if (!lights.has(color)) {
+      const light = document.createElement('canvas')
+      light.width = light.height = 128
+      const c = light.getContext('2d')
+      const g = c.createRadialGradient(64, 64, 0, 64, 64, 64)
+      g.addColorStop(0, color)
+      g.addColorStop(1, 'transparent')
+      c.fillStyle = g
+      c.fillRect(0, 0, 128, 128)
+      lights.set(color, light)
+    }
     ctx.globalAlpha = strength
-    ctx.fillRect(-1, -1, 2, 2)
-    ctx.restore()
+    ctx.drawImage(lights.get(color), x - rx, y - ry, 2 * rx, 2 * ry)
+    ctx.globalAlpha = 1
   }
 
   // Broken arcs catch the light on one side and shade the opposite bank.

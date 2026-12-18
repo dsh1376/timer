@@ -20,4 +20,6 @@
 
 数字和字符画使用 [OpenMono 1.002](https://github.com/anomalyco/openmono/tree/v1.002)，中文使用[屏显臻宋 1.10](https://github.com/airinghost/clear-han-serif-subset/tree/d32c8d142f81dd0c203a8b5f149c22a29ad3f769)。字体子集由 GitHub Pages 同域分发。新增文案或调整字符画符号时，检查字库是否覆盖新字符。保留字体版权信息和授权文件。
 
-[build.mjs](build.mjs) 按 HTML 中的脚本顺序内联样式和脚本。计时可在图片和字体下载完成前显示。修改后同时检查本地源页面和构建产物。
+[build.mjs](build.mjs) 将首幅画的采样图嵌入 HTML，高清原画就绪前用它预览。其余采样图构建为独立的 WebP 文件，切到对应的字符画时才下载。本地源页面仍从 `site/samples.js` 读取全部采样图。
+
+原画显示后，页面以低优先级预载下一幅。暂停、切到后台或使用 ASCII 模式时不启动预载。浏览器报告节省流量模式或 3G 及以下网络时也跳过预载。
