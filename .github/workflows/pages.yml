@@ -20,8 +20,9 @@ jobs:
       - name: Check scripts and test elapsed time
         run: |
           node --check site/app.js
+          node --check site/ball.js
           node --test
-          for asset in style.css hourglass.svg lake.webp lake-portrait.webp; do
+          for asset in style.css ball.js ball.svg cypresses.webp; do
             test -s "site/$asset" || { echo "Missing or empty site/$asset"; exit 1; }
           done
       - name: Upload site
@@ -51,7 +52,7 @@ jobs:
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
-          for file in index.html app.js elapsed.mjs style.css hourglass.svg lake.webp lake-portrait.webp; do
+          for file in index.html app.js elapsed.mjs style.css ball.js ball.svg cypresses.webp; do
             curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 20 \
               --output /dev/null "${PAGE_URL%/}/$file"
           done

@@ -11,7 +11,9 @@ function tick() {
   const now = Date.now()
   const values = elapsed(start, now)
   digits.forEach((digit, index) => {
-    if (digit.textContent !== values[index]) digit.textContent = values[index]
+    if (digit.textContent === values[index]) return
+    digit.textContent = values[index]
+    if (index === 0 && values[index].length > 2) digit.parentElement.dataset.length = values[index].length
   })
   timeout = setTimeout(tick, 1000 - now % 1000)
 }
