@@ -1,7 +1,5 @@
 const painting = document.querySelector('.painting')
 const artwork = document.querySelector('#artwork')
-const layer = document.querySelector('#scene')
-const scene = createScene(layer)
 const caption = document.querySelector('#caption')
 const autoplay = document.querySelector('#autoplay')
 const render = document.querySelector('#render')
@@ -15,6 +13,8 @@ let pending
 let advanceTimer
 let playing = true
 let wipe
+let frameId, previousTime
+let clock = 0
 
 function describe(work) {
   position.textContent = `${number(current + 1)} / ${number(works.length)}`
@@ -38,7 +38,8 @@ async function originalPainting(work) {
   const base = work.id === 'cypresses' ? './cypresses' : `./art/${work.id}`
   picture.redraw = () => {
     const width = Math.max(artwork.clientWidth, artwork.clientHeight * work.aspect)
-    source.sizes = `${Math.ceil(width)}px`
+    const sizes = `${Math.ceil(width)}px`
+    if (source.sizes !== sizes) source.sizes = sizes
   }
   picture.redraw()
   source.type = 'image/avif'
@@ -47,55 +48,101 @@ async function originalPainting(work) {
   img.alt = work.alt
   img.src = `${base}.webp`
   await img.decode()
-  img.addEventListener('load', () => {
-    if (picture === artwork.lastElementChild && artwork.childElementCount === 1) {
-      scene.attach(work.id, picture)
-    }
-  })
   return picture
 }
 
 new ResizeObserver(() => {
-  const visible = artwork.lastElementChild
-  visible?.redraw()
-  if (artwork.childElementCount === 1) scene.attach(visible.dataset.work, visible)
+  for (const frame of artwork.children) frame.resize()
 }).observe(artwork)
 
-function playScene() {
-  layer.hidden = reduced.matches || artwork.childElementCount !== 1
-  scene.sync(playing && !document.hidden && !layer.hidden)
+// Both sides of a transition advance on the same clock, including reversals.
+function tickScenes(now) {
+  frameId = requestAnimationFrame(tickScenes)
+  const delta = now - previousTime
+  if (delta < 15) return
+  previousTime = now
+  clock += Math.min(50, delta) / 1000
+  for (const frame of artwork.children) frame.paint()
 }
 
-function reveal(next, switching, id) {
+function playScene() {
+  cancelAnimationFrame(frameId)
+  if (reduced.matches) {
+    for (const animation of artwork.getAnimations({ subtree: true })) animation.finish()
+  }
+  for (const frame of artwork.children) frame.lastElementChild.hidden = reduced.matches
+  if (!playing || reduced.matches || document.hidden) return
+  previousTime = performance.now()
+  frameId = requestAnimationFrame(tickScenes)
+}
+
+function mount(media, id, start) {
+  const frame = document.createElement('div')
+  const layer = document.createElement('canvas')
+  layer.className = 'scene'
+  layer.setAttribute('aria-hidden', 'true')
+  layer.hidden = reduced.matches
+  frame.dataset.work = id
+  frame.start = start
+  frame.append(media, layer)
+  artwork.append(frame)
+  const scene = createScene(layer, media, id)
+  frame.paint = () => scene.draw(clock - start)
+  function refresh() {
+    if (!frame.isConnected) return
+    scene.resize()
+    if (!reduced.matches) frame.paint()
+  }
+  frame.resize = () => {
+    media.redraw()
+    refresh()
+  }
+  media.querySelector('img')?.addEventListener('load', refresh)
+  frame.resize()
+  return frame
+}
+
+function reveal(media, switching, id) {
   const previous = wipe?.playbackRate < 0 ? artwork.firstElementChild : artwork.lastElementChild
   wipe?.cancel()
   wipe = null
-  next.dataset.work = id
-  scene.sync(false)
-  layer.hidden = true
-  artwork.replaceChildren(next)
-  function ready() {
-    if (artwork.lastElementChild !== next) return
-    const visible = wipe?.playbackRate < 0 ? previous : next
-    wipe = null
-    if (visible === previous) next.remove()
-    else previous?.remove()
-    visible.removeAttribute('aria-hidden')
-    layer.dataset.work = id
-    scene.attach(id, visible)
-    playScene()
+  for (const old of [...artwork.children]) {
+    if (old !== previous) old.remove()
+    else old.getAnimations().forEach(animation => animation.cancel())
   }
-  if (!previous || reduced.matches) return ready()
+  const sameWork = previous?.dataset.work === id
+  const next = mount(media, id, sameWork ? previous.start : clock)
+  if (!previous || reduced.matches) {
+    previous?.remove()
+    return
+  }
   previous.setAttribute('aria-hidden', 'true')
-  artwork.prepend(previous)
-  const animation = switching
-    ? next.animate([
-        { clipPath: ascii ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' },
-        { clipPath: 'inset(0 0% 0 0)' },
-      ], { duration: 460, easing: 'cubic-bezier(.35,0,.15,1)' })
-    : next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 540, easing: 'ease-in-out' })
-  if (switching) wipe = animation
-  animation.onfinish = ready
+  let animation
+  if (switching && sameWork) {
+    // Cancelling the animation must also remove its mask before the next slide.
+    const positions = ascii ? ['0% 0%', '100% 0%'] : ['100% 0%', '0% 0%']
+    animation = next.animate(positions.map(maskPosition => ({
+      maskImage: `linear-gradient(to ${ascii ? 'left' : 'right'}, black 44%, transparent 56%)`,
+      maskSize: '232% 100%',
+      maskPosition,
+    })), {
+      duration: 560, easing: 'cubic-bezier(.35,0,.2,1)', fill: 'both',
+    })
+    wipe = animation
+  } else {
+    animation = next.animate({ opacity: [0, 1] }, { duration: 760, easing: 'ease-in-out' })
+  }
+  animation.onfinish = () => {
+    if (artwork.lastElementChild !== next) return
+    if (animation.playbackRate < 0) {
+      next.remove()
+      previous.removeAttribute('aria-hidden')
+    } else {
+      previous.remove()
+    }
+    animation.cancel()
+    wipe = null
+  }
 }
 
 async function show(index, asText, automatic = false) {

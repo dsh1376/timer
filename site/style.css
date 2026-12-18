@@ -36,8 +36,8 @@ body {
 }
 
 #artwork, #artwork > * { position: absolute; inset: 0; background: #091210; }
-#scene { position: absolute; inset: 0; pointer-events: none; }
-#scene[hidden] { display: none; }
+.scene { position: absolute; inset: 0; pointer-events: none; }
+.scene[hidden] { display: none; }
 
 .painting img, .painting canvas {
   width: 100%;
