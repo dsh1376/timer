@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { elapsed } from '../site/elapsed.mjs'
+import { elapsed } from '../site/elapsed.js'
 
 const html = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8')
 const start = Date.parse(html.match(/<time datetime="([^"]+)"/)[1])

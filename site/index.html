@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f4eb">
-  <title>自 2026 年 11 月 7 日起</title>
+  <title>计时</title>
   <link rel="icon" href="./ball.svg">
-  <link rel="preload" href="./openmono.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="preload" href="./clear-han-serif.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
-  <script type="module" src="./ball.js"></script>
+  <script defer src="./elapsed.js"></script>
+  <script defer src="./app.js"></script>
+  <script defer src="./ball.js"></script>
+  <script defer src="./works.js"></script>
+  <script defer src="./gallery.js"></script>
 </head>
 <body>
   <div class="painting">
@@ -22,22 +23,17 @@
     <div class="ball" aria-hidden="true"></div>
   </div>
   <main>
-    <section>
-      <h1>自 <time datetime="2026-11-07T00:00:00+08:00" title="北京时间 00:00">2026 年 11 月 7 日</time> 起</h1>
-      <div class="clock" role="timer" aria-label="已过去的时间">
-        <div class="days"><span>00</span>天</div>
-        <div class="remainder">
-          <div><span>00</span>时</div>
-          <div><span>00</span>分</div>
-          <div><span>00</span>秒</div>
-        </div>
-      </div>
-      <noscript>请启用 JavaScript 查看已过去的时间。</noscript>
-    </section>
-    <footer>
-      <a href="https://www.metmuseum.org/art/collection/search/436535" target="_blank" rel="noopener noreferrer" title="在大都会艺术博物馆查看原作">梵高《麦田与柏树》<span>1889</span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
-      </a>
+    <header>
+      <nav aria-label="切换画作">
+        <button id="previous" type="button" aria-label="上一幅" title="上一幅">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+        </button>
+        <span id="position" aria-live="polite"></span>
+        <button id="next" type="button" aria-label="下一幅" title="下一幅">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+        </button>
+      </nav>
+      <button id="back" type="button" hidden>返回计时</button>
       <button id="motion" type="button" hidden aria-label="暂停皮球" title="暂停皮球">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path class="pause" d="M8 5v14M16 5v14"/>
@@ -50,7 +46,42 @@
           <path class="shrink" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>
         </svg>
       </button>
-    </footer>
+    </header>
+    <p id="status" role="status" hidden></p>
+    <section id="counter">
+      <h1>自 <time datetime="2026-11-07T00:00:00+08:00" title="北京时间 00:00">2026 年 11 月 7 日</time> 起</h1>
+      <div class="clock" role="timer" aria-label="已过去的时间">
+        <div class="days"><span>00</span>天</div>
+        <div class="remainder">
+          <div><span>00</span>时</div>
+          <div><span>00</span>分</div>
+          <div><span>00</span>秒</div>
+        </div>
+      </div>
+      <noscript>请启用 JavaScript 查看已过去的时间。</noscript>
+    </section>
+    <button type="button" id="read" aria-label="读画" aria-describedby="caption" aria-controls="reader">
+      <span id="caption" aria-live="polite">
+        <span class="title"></span>
+        <span class="byline"></span>
+      </span>
+      <span class="action">读画
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+      </span>
+    </button>
+    <article id="reader" tabindex="0" aria-labelledby="work-title" hidden>
+      <h2 id="work-title"></h2>
+      <p class="metadata"></p>
+      <h3>作品背景</h3>
+      <p class="history"></p>
+      <h3>画家生平</h3>
+      <p class="artist"></p>
+      <p class="biography"></p>
+      <div class="sources">
+        <a class="museum" target="_blank" rel="noopener noreferrer"></a>
+        <a class="bio" target="_blank" rel="noopener noreferrer">画家资料</a>
+      </div>
+    </article>
   </main>
 </body>
 </html>

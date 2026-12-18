@@ -1,4 +1,4 @@
-export function elapsed(start, now) {
+function elapsed(start, now) {
   const seconds = Math.max(0, Math.floor((now - start) / 1000))
   return [
     Math.floor(seconds / 86400),
@@ -7,3 +7,5 @@ export function elapsed(start, now) {
     seconds % 60,
   ].map(value => String(value).padStart(2, '0'))
 }
+
+if (typeof module !== 'undefined') module.exports = { elapsed }

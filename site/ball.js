@@ -49,7 +49,7 @@ function sync() {
   const label = paused ? '继续弹跳' : '暂停皮球'
   motion.title = label
   motion.setAttribute('aria-label', label)
-  if (paused || drag || document.hidden) return
+  if (paused || drag || document.hidden || ball.hidden) return
   lastTime = performance.now()
   animation = requestAnimationFrame(bounce)
 }
@@ -90,6 +90,7 @@ reduced.addEventListener('change', () => {
   sync()
 })
 document.addEventListener('visibilitychange', sync)
+new MutationObserver(sync).observe(ball, { attributeFilter: ['hidden'] })
 new ResizeObserver(resize).observe(frame)
 motion.hidden = false
 resize()

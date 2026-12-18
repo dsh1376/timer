@@ -21,6 +21,7 @@ jobs:
         run: |
           node --check site/app.js
           node --check site/ball.js
+          node --check site/gallery.js
           node --test
       - name: Build static site
         run: node build.mjs "$RUNNER_TEMP/site"
@@ -51,7 +52,7 @@ jobs:
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
-          for file in index.html openmono.ttf clear-han-serif.ttf ball.svg cypresses.webp cypresses-{800,1200,2000}.avif; do
+          for file in index.html openmono.ttf clear-han-serif.ttf reading.ttf ball.svg cypresses.webp cypresses-{800,1200,2000}.avif art/bridge-1000.avif; do
             curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 20 \
               --output /dev/null "${PAGE_URL%/}/$file"
           done

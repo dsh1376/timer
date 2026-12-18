@@ -1,5 +1,3 @@
-import { elapsed } from './elapsed.mjs'
-
 const start = Date.parse(document.querySelector('time').dateTime)
 const digits = document.querySelectorAll('.clock span')
 let timeout
