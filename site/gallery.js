@@ -8,7 +8,7 @@ const position = document.querySelector('#position')
 const number = value => String(value).padStart(2, '0')
 const interval = 30_000
 let current = 0
-let ascii = true
+let ascii = render.getAttribute('aria-checked') === 'true'
 let pending
 let advanceTimer
 let playing = true
@@ -248,4 +248,4 @@ painting.addEventListener('pointercancel', () => { swipe = null })
 
 describe(works[0])
 updatePlayback()
-show(0, true)
+show(current, ascii)
