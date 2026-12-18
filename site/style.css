@@ -1,12 +1,13 @@
 @font-face {
   font-family: OpenMono;
-  src: url("https://cdn.jsdelivr.net/gh/anomalyco/openmono@v1.002/fonts/OpenMono/woff2/OpenMono-Regular.woff2") format("woff2");
+  src: url("./openmono.ttf") format("truetype");
+  unicode-range: U+0020, U+0030-0039;
   font-display: swap;
 }
 
 @font-face {
   font-family: "Clear Han Serif";
-  src: url("https://cdn.jsdelivr.net/gh/airinghost/clear-han-serif-subset@d32c8d142f81dd0c203a8b5f149c22a29ad3f769/woff2/clearhanserif.subset.v1.10.standard.woff2") format("woff2");
+  src: url("./clear-han-serif.ttf") format("truetype");
   font-display: swap;
 }
 
@@ -48,7 +49,7 @@ body {
   aspect-ratio: 1;
   touch-action: none;
   cursor: grab;
-  background: url("./ball.svg") center / 80% no-repeat;
+  background: url("./ball.svg") center / 74% no-repeat;
   filter: drop-shadow(2px 5px 4px rgb(42 22 7 / 28%));
 }
 

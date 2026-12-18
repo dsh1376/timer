@@ -1,9 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
-  <radialGradient id="light" cx=".3" cy=".22" r=".8">
-    <stop stop-color="#ff9464"/>
-    <stop offset=".4" stop-color="#ef5028"/>
-    <stop offset=".8" stop-color="#c72f19"/>
-    <stop offset="1" stop-color="#872211"/>
+  <clipPath id="rim"><circle cx="20" cy="20" r="20"/></clipPath>
+  <radialGradient id="light" cx=".5" cy=".5" r=".51" fx=".29" fy=".19">
+    <stop stop-color="#fff" stop-opacity=".55"/>
+    <stop offset=".32" stop-color="#fff" stop-opacity=".04"/>
+    <stop offset=".57" stop-color="#30203c" stop-opacity="0"/>
+    <stop offset=".92" stop-color="#23132e" stop-opacity=".32"/>
+    <stop offset="1" stop-color="#23132e" stop-opacity=".48"/>
   </radialGradient>
-  <circle cx="20" cy="20" r="20" fill="url(#light)"/>
+  <g clip-path="url(#rim)">
+    <path fill="#fffbe9" d="M0 0h40v40H0z"/>
+    <path fill="#f34230" d="M12 12Q7 7 9-2H32Q19 0 12 12"/>
+    <path fill="#2285ed" d="M12 12Q26 5 41 12V33Q33 17 12 12"/>
+    <path fill="#ffc419" d="M12 12Q27 24 27 42H8Q17 29 12 12"/>
+    <path fill="#15ad72" d="M12 12Q1 22 3 34L-3 30V12Q4 10 12 12"/>
+    <ellipse cx="12" cy="12" rx="3.4" ry="4" transform="rotate(45 12 12)" fill="#fffbe9"/>
+    <path fill="url(#light)" d="M0 0h40v40H0z"/>
+  </g>
 </svg>

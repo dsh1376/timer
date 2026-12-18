@@ -6,14 +6,19 @@
   <meta name="theme-color" content="#f6f4eb">
   <title>自 2026 年 11 月 7 日起</title>
   <link rel="icon" href="./ball.svg">
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preload" href="./openmono.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="./clear-han-serif.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
   <script type="module" src="./ball.js"></script>
 </head>
 <body>
   <div class="painting">
-    <img src="./cypresses.webp" width="2200" height="1713" alt="金黄的麦田、柏树和翻涌的云" fetchpriority="high">
+    <picture>
+      <source type="image/avif" sizes="(orientation: portrait) 100vw, 58vw"
+        srcset="./cypresses-800.avif 800w, ./cypresses-1200.avif 1200w, ./cypresses-2000.avif 2000w">
+      <img src="./cypresses.webp" width="2200" height="1713" alt="金黄的麦田、柏树和翻涌的云">
+    </picture>
     <div class="ball" aria-hidden="true"></div>
   </div>
   <main>
