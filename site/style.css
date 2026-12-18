@@ -1,19 +1,13 @@
 @font-face {
   font-family: OpenMono;
   src: url("./openmono.ttf") format("truetype");
-  unicode-range: U+0020, U+0030-0039;
+  unicode-range: U+0020-007E;
   font-display: swap;
 }
 
 @font-face {
   font-family: "Clear Han Serif";
   src: url("./clear-han-serif.ttf") format("truetype");
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Reading";
-  src: url("./reading.ttf") format("truetype");
   font-display: swap;
 }
 
@@ -38,19 +32,18 @@ body {
   position: relative;
   grid-column: 2;
   overflow: hidden;
-  background: #99aaa1;
+  background: #091210;
 }
 
-.painting picture { display: block; height: 100%; }
-.reading .painting { background: #17221e; }
-.reading .painting img { object-fit: contain; object-position: center; }
+#artwork, #artwork > * { position: absolute; inset: 0; background: #091210; }
+#scene { position: absolute; inset: 0; pointer-events: none; }
+#scene[hidden] { display: none; }
 
-.painting img {
+.painting img, .painting canvas {
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: cover;
-  object-position: var(--focus, 76% 54%);
+  object-fit: contain;
 }
 
 .ball {
@@ -118,7 +111,7 @@ h1 {
 .remainder div { gap: 1.7cqw; }
 .remainder span { font-size: 10.5cqw; line-height: 1; letter-spacing: -0.04em; }
 
-header, nav, #read, .action {
+header, nav, #caption a {
   display: flex;
   align-items: center;
 }
@@ -132,10 +125,15 @@ nav {
 nav span { white-space: pre; }
 #status {
   position: absolute;
-  top: calc(max(var(--edge), env(safe-area-inset-top)) + 44px);
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
   margin: 0;
-  left: var(--inset);
-  color: var(--accent);
+  padding: 4px 8px;
+  width: max-content;
+  max-width: 90%;
+  background: #091210;
+  color: #f6f4eb;
   font-size: 13px;
 }
 
@@ -160,64 +158,29 @@ button {
   touch-action: manipulation;
 }
 
-[hidden], .reading #motion, .reading #fullscreen { display: none; }
-#read[hidden] { display: none; }
-
-#back {
-  white-space: nowrap;
-  width: auto;
-  font-size: clamp(15px, 3.5cqw, 20px);
+[hidden] { display: none; }
+#render { padding: 0; width: 54px; font-size: 15px; }
+#motion img { display: block; margin: auto; }
+#caption a {
+  width: fit-content;
+  gap: 0.4em;
+  font-size: clamp(19px, 5cqw, 32px);
+  color: inherit;
+  text-decoration: none;
 }
-
-#read {
-  width: 100%;
-  min-height: 48px;
-  height: auto;
-  padding: 0;
-  text-align: left;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-#caption { display: grid; gap: 0.38em; }
-.title { font-size: clamp(19px, 5cqw, 32px); }
-.byline, .metadata, .sources {
-  font-size: clamp(13px, 3.2cqw, 18px);
+#caption svg { width: 0.68em; height: 0.68em; color: var(--accent); }
+#caption p { margin: 0; }
+#caption .byline {
+  margin-top: 0.45em;
+  font-size: clamp(14px, 3.5cqw, 20px);
   color: #47564c;
 }
-
-.action {
-  flex: none;
-  gap: 0.35em;
-  font-size: clamp(15px, 3.6cqw, 22px);
-  color: var(--accent);
+#caption .history {
+  margin-top: 0.65em;
+  font-size: clamp(15px, 3.55cqw, 21px);
+  line-height: 1.75;
+  text-wrap: pretty;
 }
-
-article {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #c7cbbf transparent;
-  font-family: OpenMono, "Clear Han Serif", "Reading", "Songti SC", serif;
-  font-size: clamp(16px, 3.9cqw, 22px);
-  line-height: 1.85;
-  margin: 1.5vh calc(-0.5 * var(--inset)) 0 0;
-  padding: min(3vh, 1em) calc(0.5 * var(--inset)) 0 0;
-}
-
-article h2, article h3, article p { margin: 0; font-weight: 400; }
-article h2 { font-size: clamp(25px, 7.4cqw, 48px); line-height: 1.35; }
-.metadata { margin-top: 0.45em; }
-article h3 {
-  margin: 1.6em 0 0.4em;
-  font-size: 0.94em;
-  color: var(--accent);
-  letter-spacing: 0.08em;
-}
-.artist { margin-bottom: 0.35em; }
-.sources { display: flex; gap: 0 1.4em; flex-wrap: wrap; margin-top: 1.4em; }
-.sources a { color: inherit; text-underline-offset: 0.3em; line-height: 44px; }
 
 :fullscreen .expand, :root:not(:fullscreen) .shrink,
 .paused .pause, button:not(.paused) .play {
@@ -227,7 +190,7 @@ article h3 {
 button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); }
 
 @media (hover: hover) {
-  button:hover, .sources a:hover { color: var(--accent); }
+  button:hover, #caption a:hover { color: var(--accent); }
 }
 
 button:active { transform: scale(0.96); }
@@ -235,14 +198,11 @@ button:active { transform: scale(0.96); }
 @media (orientation: portrait) {
   body {
     grid-template-columns: 100%;
-    grid-template-rows: 50vh 50vh;
-    grid-template-rows: 50dvh 50dvh;
+    grid-template-rows: 45vh 55vh;
+    grid-template-rows: 45dvh 55dvh;
   }
   .painting { grid-column: 1; }
-  body.reading { grid-template-rows: 36vh 64vh; grid-template-rows: 36dvh 64dvh; }
   main { grid-area: 2 / 1; --inset: 7vw; --edge: 1.65dvh; padding-top: var(--edge); }
-  #status { top: calc(var(--edge) + 42px); }
-  article { margin-top: 0; padding-top: 1em; }
   h1 { margin-bottom: 1.6vh; font-size: min(5cqw, 2.6vh); }
   .days span { font-size: min(43cqw, 18vh); }
   .days[data-length] span { font-size: min(29cqw, 18vh); }
@@ -256,13 +216,26 @@ button:active { transform: scale(0.96); }
 }
 
 @media (orientation: portrait) and (max-height: 700px) {
-  body { grid-template-rows: 44dvh 56dvh; }
-  .days span { font-size: min(38cqw, 15dvh); }
+  body { grid-template-rows: 39dvh 61dvh; }
+  .days span { font-size: min(35cqw, 14dvh); }
   h1 { margin-bottom: 0.6vh; font-size: 15px; }
 }
 
 @media (orientation: landscape) and (max-height: 450px) {
-  .days span { font-size: min(43cqw, 26vh); }
+  .days span { font-size: min(43cqw, 21vh); }
   h1 { margin-bottom: 1vh; }
   .remainder { margin-top: 1vh; }
+}
+
+@media (max-height: 700px) {
+  #caption a { font-size: 18px; }
+  #caption .byline { margin-top: 0.2em; }
+  #caption .history { font-size: 14px; line-height: 1.55; margin-top: 0.35em; }
+}
+
+@container (max-width: 325px) {
+  header { margin-inline: -8px; }
+  nav { font-size: 12px; }
+  header button { width: 36px; padding: 8px; }
+  #render { width: 44px; font-size: 14px; }
 }

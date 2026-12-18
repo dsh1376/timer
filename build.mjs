@@ -30,7 +30,7 @@ html = inline(html, '</body>', `<script>\n${code}</script>\n</body>`)
 mkdirSync(join(output, 'art'), { recursive: true })
 writeFileSync(join(output, 'index.html'), html)
 for (const name of [
-  'openmono.ttf', 'clear-han-serif.ttf', 'reading.ttf', 'OpenMono-OFL.txt', 'ClearHan-OFL.txt',
+  'openmono.ttf', 'clear-han-serif.ttf', 'OpenMono-OFL.txt', 'ClearHan-OFL.txt',
   'ball.svg', 'cypresses.webp', 'cypresses-800.avif', 'cypresses-1200.avif', 'cypresses-2000.avif',
   ...works.slice(1).flatMap(({ id }) => [
     `art/${id}.webp`, `art/${id}-1000.avif`, `art/${id}-1552.avif`,

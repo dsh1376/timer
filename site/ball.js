@@ -9,7 +9,6 @@ let y = 0.24
 let vx = 0.15
 let vy = 0
 let width, height, lastTime, animation, drag
-let paused = reduced.matches
 
 function draw() {
   ball.style.transform = `translate(${x * width}px, ${y * height}px)`
@@ -45,11 +44,10 @@ function bounce(now) {
 
 function sync() {
   cancelAnimationFrame(animation)
-  motion.classList.toggle('paused', paused)
-  const label = paused ? '继续弹跳' : '暂停皮球'
+  const label = ball.hidden ? '显示皮球' : '收起皮球'
   motion.title = label
   motion.setAttribute('aria-label', label)
-  if (paused || drag || document.hidden || ball.hidden) return
+  if (reduced.matches || drag || document.hidden || ball.hidden) return
   lastTime = performance.now()
   animation = requestAnimationFrame(bounce)
 }
@@ -82,16 +80,12 @@ ball.addEventListener('lostpointercapture', () => {
 })
 
 motion.addEventListener('click', () => {
-  paused = !paused
+  ball.hidden = !ball.hidden
+  if (!ball.hidden) resize()
   sync()
 })
-reduced.addEventListener('change', () => {
-  paused = reduced.matches
-  sync()
-})
+reduced.addEventListener('change', sync)
 document.addEventListener('visibilitychange', sync)
-new MutationObserver(sync).observe(ball, { attributeFilter: ['hidden'] })
 new ResizeObserver(resize).observe(frame)
-motion.hidden = false
 resize()
 sync()

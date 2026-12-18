@@ -11,16 +11,17 @@
   <script defer src="./app.js"></script>
   <script defer src="./ball.js"></script>
   <script defer src="./works.js"></script>
+  <script defer src="./samples.js"></script>
+  <script defer src="./ascii.js"></script>
+  <script defer src="./scene.js"></script>
   <script defer src="./gallery.js"></script>
 </head>
 <body>
   <div class="painting">
-    <picture>
-      <source type="image/avif" sizes="(orientation: portrait) 100vw, 58vw"
-        srcset="./cypresses-800.avif 800w, ./cypresses-1200.avif 1200w, ./cypresses-2000.avif 2000w">
-      <img src="./cypresses.webp" width="2200" height="1713" alt="金黄的麦田、柏树和翻涌的云">
-    </picture>
-    <div class="ball" aria-hidden="true"></div>
+    <div id="artwork"></div>
+    <canvas id="scene" aria-hidden="true" hidden></canvas>
+    <div class="ball" aria-hidden="true" hidden></div>
+    <p id="status" role="status" hidden></p>
   </div>
   <main>
     <header>
@@ -28,17 +29,20 @@
         <button id="previous" type="button" aria-label="上一幅" title="上一幅">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
         </button>
-        <span id="position" aria-live="polite"></span>
+        <span id="position"></span>
         <button id="next" type="button" aria-label="下一幅" title="下一幅">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
         </button>
+        <button id="autoplay" type="button" aria-label="暂停轮播" title="暂停轮播">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="pause" d="M8 5v14M16 5v14"/>
+            <path class="play" d="m7 4 12 8-12 8z"/>
+          </svg>
+        </button>
       </nav>
-      <button id="back" type="button" hidden>返回计时</button>
-      <button id="motion" type="button" hidden aria-label="暂停皮球" title="暂停皮球">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path class="pause" d="M8 5v14M16 5v14"/>
-          <path class="play" d="m7 4 12 8-12 8z"/>
-        </svg>
+      <button id="render" type="button">原画</button>
+      <button id="motion" type="button" aria-label="显示皮球" title="显示皮球">
+        <img src="./ball.svg" width="18" height="18" alt="">
       </button>
       <button id="fullscreen" type="button" hidden aria-label="进入全屏" title="进入全屏">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -47,7 +51,6 @@
         </svg>
       </button>
     </header>
-    <p id="status" role="status" hidden></p>
     <section id="counter">
       <h1>自 <time datetime="2026-11-07T00:00:00+08:00" title="北京时间 00:00">2026 年 11 月 7 日</time> 起</h1>
       <div class="clock" role="timer" aria-label="已过去的时间">
@@ -60,28 +63,14 @@
       </div>
       <noscript>请启用 JavaScript 查看已过去的时间。</noscript>
     </section>
-    <button type="button" id="read" aria-label="读画" aria-describedby="caption" aria-controls="reader">
-      <span id="caption" aria-live="polite">
+    <footer id="caption">
+      <a target="_blank" rel="noopener noreferrer" title="查看馆藏">
         <span class="title"></span>
-        <span class="byline"></span>
-      </span>
-      <span class="action">读画
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
-      </span>
-    </button>
-    <article id="reader" tabindex="0" aria-labelledby="work-title" hidden>
-      <h2 id="work-title"></h2>
-      <p class="metadata"></p>
-      <h3>作品背景</h3>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
+      </a>
+      <p class="byline"></p>
       <p class="history"></p>
-      <h3>画家生平</h3>
-      <p class="artist"></p>
-      <p class="biography"></p>
-      <div class="sources">
-        <a class="museum" target="_blank" rel="noopener noreferrer"></a>
-        <a class="bio" target="_blank" rel="noopener noreferrer">画家资料</a>
-      </div>
-    </article>
+    </footer>
   </main>
 </body>
 </html>
