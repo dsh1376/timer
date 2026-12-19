@@ -122,6 +122,9 @@ function mount(media, id, start) {
   artwork.append(frame)
   preview.remove()
   const scene = createScene(layer, media, id)
+  if (media.cell) media.addEventListener('pointermove', event => {
+    if (playing && !reduced.matches && event.pointerType === 'mouse' && !event.buttons) scene.hover(event)
+  })
   frame.paint = () => scene.draw(clock - start)
   function refresh() {
     if (!frame.isConnected) return
@@ -137,13 +140,6 @@ function mount(media, id, start) {
   if (artwork.childElementCount === 1) playScene()
   return frame
 }
-
-// The glyphs surface from inside the painting: out of focus and faint, they settle into place.
-const surfacing = [
-  { opacity: 0, filter: 'blur(14px) brightness(1.5)', transform: 'scale(1.025)' },
-  { opacity: 0.85, filter: 'blur(3px) brightness(1.15)', transform: 'scale(1.006)', offset: 0.55 },
-  { opacity: 1, filter: 'blur(0) brightness(1)', transform: 'scale(1)' },
-]
 
 function reveal(media, asText, switching, id) {
   // While a mode switch runs, the frame on screen is its target, or its origin when reversed.
@@ -163,12 +159,11 @@ function reveal(media, asText, switching, id) {
   previous.setAttribute('aria-hidden', 'true')
   let animation
   if (switching && sameWork) {
-    // The character painting always moves: it surfaces over the original, or sinks back into it.
-    // Reversing the animation mid-way swaps the frames back.
+    // Fade the glyphs in place so a reversal keeps both paintings aligned.
     const glyphs = asText ? next : previous
     if (!asText) artwork.insertBefore(next, previous)
-    animation = glyphs.animate(surfacing, {
-      duration: 900, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'both', direction: asText ? 'normal' : 'reverse',
+    animation = glyphs.animate({ opacity: [0, 1] }, {
+      duration: 450, easing: 'ease-in-out', fill: 'both', direction: asText ? 'normal' : 'reverse',
     })
     Object.assign(animation, { from: previous, to: next })
     wipe = animation

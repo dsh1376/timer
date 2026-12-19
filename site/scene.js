@@ -13,6 +13,7 @@ function createScene(layer, media, id) {
     delay: seed(i), depth: seed(i + 200), speed: seed(i + 600),
   }))
 
+  const lifts = new Map()
   let patches, lastSource
   function resize() {
     const ratio = img ? img.naturalHeight / img.naturalWidth : media.height / media.width
@@ -20,10 +21,11 @@ function createScene(layer, media, id) {
     // Match the screen, up to the width of the chosen image file (named <id>-<width>.avif)
     // and at most 3840 pixels. Past the source width, upscaling adds no detail.
     const file = Number(img?.currentSrc.match(/-(\d+)\.avif$/)?.[1])
-    const pixels = Math.max(1, Math.min(3840, file || 3840, Math.ceil(width * devicePixelRatio)))
+    const pixels = img ? Math.max(1, Math.min(3840, file || 3840, Math.ceil(width * devicePixelRatio))) : media.width
     const source = img ? img.currentSrc : media.version
     if (patches && layer.width === pixels && lastSource === source) return false
     lastSource = source
+    lifts.clear()
     layer.width = pixels
     layer.height = Math.round(pixels * ratio)
     ctx.setTransform(layer.width / 1000, 0, 0, layer.height / 1000, 0, 0)
@@ -31,6 +33,57 @@ function createScene(layer, media, id) {
     ctx.textBaseline = 'middle'
     patches = []
     return true
+  }
+
+  // Undo object-fit: cover and the painting's focus offset before picking cells.
+  function hover(event) {
+    const rect = media.getBoundingClientRect()
+    const scale = Math.max(rect.width / media.width, rect.height / media.height)
+    const [fx, fy] = getComputedStyle(media).objectPosition.split(' ').map(parseFloat)
+    const { columns, rows, letters, cell } = media
+    const x = (event.clientX - rect.left + (media.width * scale - rect.width) * fx / 100) / scale
+    const y = (event.clientY - rect.top + (media.height * scale - rect.height) * fy / 100) / scale
+    const cx = Math.floor(x / cell.width)
+    const cy = Math.floor(y / cell.height)
+    const now = performance.now()
+    for (let row = Math.max(0, cy - 2); row <= Math.min(rows - 1, cy + 2); row++) {
+      for (let col = Math.max(0, cx - 4); col <= Math.min(columns - 1, cx + 4); col++) {
+        const i = row * columns + col
+        if (letters[i] === 32) continue
+        const distance = Math.hypot((col + 0.5) * cell.width - x, (row + 0.5) * cell.height - y)
+        const strength = 1 - distance / (4.5 * cell.width)
+        if (strength <= 0) continue
+        const pulse = lifts.get(i)
+        if (pulse) pulse.strength = Math.max(pulse.strength, strength)
+        else lifts.set(i, { start: now + 70 * (1 - strength), strength })
+      }
+    }
+  }
+
+  // Move the original pixels within each cell so the strokes stay sharp.
+  function drawLifts() {
+    const { columns, cell } = media
+    const now = performance.now()
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.fillStyle = cell.ground
+    for (const [i, pulse] of lifts) {
+      const phase = (now - pulse.start) / 360
+      if (phase >= 1) lifts.delete(i)
+      if (phase <= 0 || phase >= 1) continue
+      // Keep the tallest marks inside the top padding of the cell.
+      const lift = Math.round(cell.height * 0.14 * pulse.strength * sin(PI * phase) ** 2)
+      if (!lift) continue
+      const col = i % columns
+      const row = Math.floor(i / columns)
+      const x = Math.round(col * cell.width)
+      const y = Math.round(row * cell.height)
+      const w = Math.round((col + 1) * cell.width) - x
+      const h = Math.round((row + 1) * cell.height) - y
+      ctx.drawImage(media, x, y + lift, w, h - lift, x, y, w, h - lift)
+      ctx.fillRect(x, y + h - lift, w, lift)
+    }
+    ctx.restore()
   }
 
   // ==== cypresses ====
@@ -100,15 +153,9 @@ function createScene(layer, media, id) {
     ctx.restore()
   }
 
-  // Cells that pass `test`, with their place in grid units and in layer pixels, and the
-  // ground colour read once from the character painting so a replaced glyph leaves no box.
+  // Cells that pass `test`, with their place in grid units and in layer pixels.
   function cypressesCells(test) {
     const { columns, rows, colors, letters, cell } = media
-    const k = layer.width / media.width
-    const step = media.height / rows
-    patches.cypressesPixels ??= media.getContext('2d').getImageData(0, 0, media.width, media.height).data
-    const pixels = patches.cypressesPixels
-    const at = (x, y) => 4 * (Math.min(media.height - 1, Math.round(y)) * media.width + Math.min(media.width - 1, Math.round(x)))
     const list = []
     for (let i = 0; i < columns * rows; i++) {
       const col = i % columns
@@ -117,27 +164,14 @@ function createScene(layer, media, id) {
       const y = (row + 0.5) * 1000 / rows
       const extra = test(colors[4 * i], colors[4 * i + 1], colors[4 * i + 2], x, y, letters[i], i)
       if (!extra) continue
-      // The darkest corner of the cell is ground on a dark painting, the lightest on paper.
-      let ground
-      for (const [dx, dy] of [[0.5, 0.5], [cell.width - 1.5, 0.5], [0.5, step - 1.5], [cell.width - 1.5, step - 1.5]]) {
-        const p = at(col * cell.width + dx, row * step + dy)
-        const value = pixels[p] + pixels[p + 1] + pixels[p + 2]
-        if (!ground || (cell.paper ? value > ground[3] : value < ground[3])) ground = [pixels[p], pixels[p + 1], pixels[p + 2], value]
-      }
-      list.push({
-        ...extra, i, x, y, blank: letters[i] === 32,
-        left: col * cell.width * k, top: row * step * k, ground: `rgb(${ground[0]},${ground[1]},${ground[2]})`,
-      })
+      list.push({ ...extra, i, x, y, left: col * cell.width, top: row * cell.height })
     }
     return list
   }
 
   // Replace glyphs by a mark at the given strength. The ground colour covers the old glyph.
   function cypressesMarks(list, char, color, amount) {
-    const k = layer.width / media.width
-    const w = media.cell.width * k
-    const h = media.height / media.rows * k
-    const size = media.cell.size * k
+    const { width: w, height: h, size, ground } = media.cell
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.font = size + 'px OpenMono, monospace'
@@ -145,10 +179,8 @@ function createScene(layer, media, id) {
       const a = amount(cell)
       if (a < 0.02) continue
       ctx.globalAlpha = Math.min(1, a)
-      if (!cell.blank) {
-        ctx.fillStyle = cell.ground
-        ctx.fillRect(cell.left, cell.top, w, h)
-      }
+      ctx.fillStyle = ground
+      ctx.fillRect(cell.left, cell.top, w, h)
       ctx.fillStyle = ctx.strokeStyle = color
       asciiGlyph(ctx, char, cell.left + w / 2, cell.top + h / 2, size)
     }
@@ -412,8 +444,6 @@ function createScene(layer, media, id) {
       && 0.213 * colors[4 * j] + 0.715 * colors[4 * j + 1] + 0.072 * colors[4 * j + 2] < 85
     patches[4] ??= cypressesCells((r, g, b, x, y, letter, i) => x > 740 && x < 960 && y < 600 && (letter === 124 || letter === 47)
       && [-2, -1, 0, 1, 2].some(d => foliage(i + d)) && { height: (1 - y / 600) ** 1.5 })
-    // The cell lists are built. Free the full-size pixel copy they were read from.
-    delete patches.cypressesPixels
     // Each cell flips at its own threshold and the flip is short, so few cells are caught halfway.
     const fronts = cypressesFronts(t)
     cypressesMarks(patches[3], '\\', '#f4d98c', cell => 6 * (cypressesGust(cell.x, cell.y, t, 1, fronts) - 0.5 - 0.3 * seed(cell.i + 5)))
@@ -633,8 +663,6 @@ function createScene(layer, media, id) {
 
     // Dots of sun replace the faintest glyphs in the shade.
     patches[6] ??= cypressesCells((r, g, b, x, y, letter, i) => letter === media.cell.shadowGlyph && classOf(x, y) === 0 && seed(i + 77) < 0.7 && {})
-    // The cell lists are built. Free the full-size pixel copy they were read from.
-    delete patches.cypressesPixels
     const flecks = sundaySun.map((fleck, i) => sundayFleck(fleck, i, t))
     cypressesMarks(patches[6], '.', '#e4e48c', cell => {
       let light = 0
@@ -812,7 +840,6 @@ function createScene(layer, media, id) {
       const water = bridgeWater(x, y, r, g, b)
       if (water >= 0.05) return { weight: Math.sqrt(water), jitter: 0.3 + 0.35 * seed(i) }
     })
-    delete patches.cypressesPixels
     // Flat typed arrays keep the per-frame loop cheap.
     const count = list.length
     const index = new Uint32Array(count)
@@ -1574,17 +1601,11 @@ function createScene(layer, media, id) {
       ctx.globalAlpha = Math.min(1, alpha)
       asciiGlyph(ctx, char, (col + 0.5) * pw, (row + 0.5) * ph, size)
     }
-    // A drop that crosses a printed glyph takes that cell for a moment. The cell is first
-    // filled with its own ground, paper plus the faint painting behind the glyphs, so the
-    // two glyphs never print over each other and no lighter square shows. 0.12 is the
-    // backdrop opacity that ascii.js uses on paper works.
-    const paper = parseInt(media.cell.ground.slice(1), 16)
+    // Cover the printed glyph with paper before drawing a drop in its place.
     const take = (col, row, alpha) => {
       if (alpha < 0.02 || !inside(col, row) || blank(col, row)) return
-      const i = 4 * (row * columns + col)
-      const [r, g, b] = [16, 8, 0].map((shift, k) => Math.round(0.88 * (paper >> shift & 255) + 0.12 * media.colors[i + k]))
       ctx.globalAlpha = Math.min(1, alpha)
-      ctx.fillStyle = `rgb(${r},${g},${b})`
+      ctx.fillStyle = cell.ground
       ctx.fillRect(col * pw, row * ph, pw, ph)
       ctx.fillStyle = ink
     }
@@ -1935,7 +1956,8 @@ function createScene(layer, media, id) {
   function draw(t) {
     ctx.clearRect(0, 0, 1000, 1000)
     paint(t)
+    if (lifts.size) drawLifts()
   }
 
-  return { resize, draw }
+  return { resize, draw, hover }
 }

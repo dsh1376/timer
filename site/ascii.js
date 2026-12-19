@@ -3,13 +3,10 @@ const asciiRamp = '.:;!i+=ctvxozanO%8MW#@'
 const asciiContours = '-/|\\'
 const asciiGround = { dark: '#091210', paper: '#efe9da' }
 
-// One column spans about 6 CSS pixels, so each glyph keeps a readable shape.
-// Cells use whole device pixels so glyphs stay sharp.
-const asciiColumn = 6
-function asciiCellFor(scale) {
-  const width = Math.max(6, Math.round(asciiColumn * scale))
-  const size = Math.round(width * 1.28)
-  return { width, height: Math.round(width * 1.72), size, font: `${size}px OpenMono, monospace` }
+const asciiColumn = 8
+function asciiCellFor(width) {
+  const size = Math.round(width * 1.25)
+  return { width, height: Math.round(width * 1.75), size, font: `${size}px OpenMono, monospace` }
 }
 
 // The subset has no - / | \ *. Draw them as line segments in units of the font size.
@@ -80,17 +77,19 @@ async function asciiPainting(work, container) {
   let lastKey
 
   function draw() {
-    const scale = Math.min(2.5, Math.max(1, devicePixelRatio))
-    const cell = asciiCellFor(scale)
-    const fontReady = document.fonts.check(cell.font, asciiRamp)
     const available = Math.max(container.clientWidth, container.clientHeight / ratio)
-    // The 512-pixel sample gives each column at least one pixel of colour.
-    const columns = Math.max(96, Math.min(512, sample.width, Math.round(available / asciiColumn)))
-    const key = [columns, cell.width, fontReady].join()
+    // Match the display independently of the grid so CSS does not stretch every glyph.
+    const width = Math.max(1, Math.min(3840, Math.round(available * devicePixelRatio)))
+    const height = Math.max(1, Math.round(width * ratio))
+    const target = Math.max(64, Math.round(available / asciiColumn))
+    const columns = Math.max(1, Math.min(sample.width, Math.floor(width / 6), target))
+    const cell = asciiCellFor(Math.round(width / columns))
+    const fontReady = document.fonts.check(cell.font, asciiRamp)
+    const key = [columns, width, fontReady].join()
     if (key === lastKey) return
     lastKey = key
     const { width: w, height: h } = cell
-    const rows = Math.round(columns * ratio * w / h)
+    const rows = Math.max(1, Math.round(height / h))
     const count = columns * rows
 
     const probe = document.createElement('canvas')
@@ -144,8 +143,8 @@ async function asciiPainting(work, container) {
     }
     const tone = new Float32Array(count)
     // Dark grounds lift the shadows, so dark trees and water get denser glyphs.
-    const lift = paper ? 1 : 0.6
-    for (let i = 0; i < count; i++) tone[i] = unit(0.92 * base[i] + 1.35 * (flat[i] - base[i])) ** lift
+    const lift = paper ? 1 : 0.78
+    for (let i = 0; i < count; i++) tone[i] = unit(0.97 * base[i] + 1.2 * (flat[i] - base[i])) ** lift
 
     // Trace the strongest edges of a softened tone map with - / | \ marks.
     const soft = new Float32Array(count)
@@ -213,9 +212,10 @@ async function asciiPainting(work, container) {
       const g = colors[4 * i + 1]
       const b = colors[4 * i + 2]
       const gray = (r + g + b) / 3
-      const top = Math.max(r, g, b, 24)
-      const value = 255 * (paper ? 0.6 - 0.34 * amount : 0.8 + 0.45 * amount ** 0.8) / top
-      const saturation = paper ? 1.35 : 1.45
+      // Normalize after saturation so bright strokes retain their colour.
+      const saturation = paper ? 1.35 : 1.1
+      const top = Math.max(24, gray + (Math.max(r, g, b) - gray) * saturation)
+      const value = 255 * (paper ? 0.6 - 0.34 * amount : 0.25 + 0.64 * amount) / top
       tint.data[4 * i] = (gray + (r - gray) * saturation) * value
       tint.data[4 * i + 1] = (gray + (g - gray) * saturation) * value
       tint.data[4 * i + 2] = (gray + (b - gray) * saturation) * value
@@ -226,19 +226,21 @@ async function asciiPainting(work, container) {
     palette.height = rows
     palette.getContext('2d').putImageData(tint, 0, 0)
 
-    canvas.width = columns * w
-    canvas.height = Math.round(canvas.width * ratio)
-    const step = canvas.height / rows
+    canvas.width = width
+    canvas.height = height
+    const dx = width / columns
+    const dy = height / rows
     // White glyphs on a clear canvas. The animation layer rebuilds it on demand as a mask.
     const paintInk = () => {
       const ink = document.createElement('canvas')
-      ink.width = columns * w
-      ink.height = Math.round(ink.width * ratio)
+      ink.width = width
+      ink.height = height
       const inkCtx = ink.getContext('2d')
+      inkCtx.imageSmoothingEnabled = false
       for (let i = 0; i < count; i++) {
         if (letters[i] === 32) continue
-        const x = (i % columns) * w
-        const y = Math.floor(i / columns) * step + (step - h) / 2
+        const x = Math.round((i % columns + 0.5) * dx - w / 2)
+        const y = Math.round((Math.floor(i / columns) + 0.5) * dy - h / 2)
         inkCtx.drawImage(atlas, slot.get(String.fromCharCode(letters[i])) * w, 0, w, h, x, y, w, h)
       }
       return ink
@@ -250,26 +252,21 @@ async function asciiPainting(work, container) {
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(palette, 0, 0, canvas.width, canvas.height)
     ctx.imageSmoothingEnabled = true
-    // A faint copy of the painting sits behind the glyphs, so large shapes read at a glance.
-    // It stays faint: the sample is small, and a stronger copy blurs the gaps between glyphs.
     const ground = paper ? asciiGround.paper : asciiGround.dark
     ctx.globalCompositeOperation = 'destination-over'
-    ctx.globalAlpha = paper ? 0.12 : 0.16
-    ctx.drawImage(sample, 0, 0, canvas.width, canvas.height)
-    ctx.globalAlpha = 1
     ctx.fillStyle = ground
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.globalCompositeOperation = 'source-over'
 
     Object.assign(canvas, {
       columns, rows, colors, letters, ink: paintInk, version: canvas.version + 1,
-      cell: { ...cell, ground, paper, shadowGlyph },
+      cell: { ...cell, width: dx, height: dy, ground, paper, shadowGlyph },
     })
   }
 
   canvas.redraw = draw
   draw()
-  const font = asciiCellFor(1).font
+  const font = asciiCellFor(asciiColumn).font
   if (!document.fonts.check(font, asciiRamp)) {
     // The animation layer rebuilds its glyph overlays when it hears this event.
     document.fonts.load(font, asciiRamp).then(() => {
