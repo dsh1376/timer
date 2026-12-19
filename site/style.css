@@ -73,6 +73,8 @@ body {
   cursor: grab;
   background: url("./ball.svg") center / 74% no-repeat;
   filter: drop-shadow(2px 5px 4px rgb(42 22 7 / 28%));
+  /* Squash against the floor: the drawn ball ends 13 % above the box edge. */
+  transform-origin: 50% 87%;
 }
 
 .ball:active { cursor: grabbing; }
@@ -316,6 +318,21 @@ button:focus-visible, a:focus-visible {
 @media (prefers-reduced-motion: no-preference) {
   #render:not(:focus-visible) .thumb { transition: transform 180ms cubic-bezier(.2,0,0,1); }
   button:active:not(:focus-visible) { transform: scale(0.96); }
+
+  /* Springs sampled from springEasing in physics.js. The thumb overshoots about 3 %
+     (4 Hz, damping 0.75); a pressed button rebounds about 10 % of its dip (6 Hz, 0.6). */
+  @supports (transition-timing-function: linear(0, 1)) {
+    #render:not(:focus-visible) .thumb {
+      transition: transform 490ms linear(0, 0.1012, 0.3095, 0.5299, 0.7164, 0.8538, 0.9437,
+        0.9954, 1.0202, 1.0281, 1.0267, 1.0213, 1.0149, 1.0093, 1.005, 1.0022, 1.0004,
+        0.9996, 0.9992, 0.9992, 0.9994, 0.9995, 0.9997, 0.9998, 1);
+    }
+    button:not(:focus-visible) {
+      transition: transform 408ms linear(0, 0.1563, 0.4625, 0.7533, 0.9564, 1.0626, 1.0945,
+        1.0831, 1.0548, 1.0265, 1.006, 0.9949, 0.9911, 0.9919, 0.9944, 0.9972, 0.9992,
+        1.0004, 1.0008, 1.0008, 1.0006, 1.0003, 1.0001, 1, 1);
+    }
+  }
 }
 
 @container (max-width: 330px) {

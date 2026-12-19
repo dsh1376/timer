@@ -9,9 +9,22 @@ let y = 0.24
 let vx = 0.15
 let vy = 0
 let width, height, lastTime, animation, drag
+// Squash after a floor impact: x is the stretch of the width, v its rate.
+const squash = { x: 0, v: 0 }
+
+// The leather loses some speed on every contact. The floor feeds a little back toward
+// a steady bounce and a steady drift, so the motion never dies out or jumps.
+const gravity = 0.95
+const airDrag = 0.08
+const wallRestitution = 0.82
+const floorRestitution = 0.78
+const steadyBounce = 1.55
+const floorFriction = 0.9
+const steadyDrift = 0.35
 
 function draw() {
   ball.style.transform = `translate(${x * width}px, ${y * height}px)`
+    + ` scale(${1 + squash.x}, ${1 - squash.x})`
 }
 
 function resize() {
@@ -23,21 +36,29 @@ function resize() {
 function bounce(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.05)
   lastTime = now
+  const air = Math.exp(-airDrag * dt)
+  vx *= air
+  vy = vy * air + gravity * dt
   x += vx * dt
-  vy += 0.95 * dt
   y += vy * dt
 
   if (x < 0 || x > 1) {
-    x = x < 0 ? -x : 2 - x
-    vx = -vx
+    x = x < 0 ? -x * wallRestitution : 1 - (x - 1) * wallRestitution
+    vx = -vx * wallRestitution
   }
   if (y < 0) {
-    y = -y
-    vy = -vy
+    y = -y * wallRestitution
+    vy = -vy * wallRestitution
   } else if (y > 1) {
-    y = 2 - y
-    vy = -Math.max(1.2, vy * 0.85)
+    const impact = vy
+    y = 1 - (y - 1) * floorRestitution
+    vy = -(impact * floorRestitution + steadyBounce * (1 - floorRestitution))
+    const drift = Math.abs(vx) * floorFriction + steadyDrift * (1 - floorFriction)
+    vx = (vx < 0 ? -1 : 1) * drift
+    squash.v += Math.min(impact, 1.6) * 2.2
   }
+  springStep(squash, 0, dt, 600, 20)
+  squash.x = Math.max(-0.12, Math.min(0.12, squash.x))
   draw()
   animation = requestAnimationFrame(bounce)
 }
@@ -47,7 +68,12 @@ function sync() {
   const label = ball.hidden ? '显示皮球' : '收起皮球'
   motion.title = label
   motion.setAttribute('aria-label', label)
-  if (reduced.matches || drag || document.hidden || ball.hidden) return
+  if (reduced.matches || drag || document.hidden || ball.hidden) {
+    // A stopped ball must not stay squashed.
+    squash.x = squash.v = 0
+    if (width) draw()
+    return
+  }
   lastTime = performance.now()
   animation = requestAnimationFrame(bounce)
 }
@@ -57,6 +83,7 @@ ball.addEventListener('pointerdown', event => {
   event.preventDefault()
   ball.setPointerCapture(event.pointerId)
   drag = { x, y, start: event, previous: event }
+  squash.x = squash.v = 0
   sync()
 })
 

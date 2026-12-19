@@ -16,6 +16,14 @@ let playing = true
 let wipe
 let frameId, previousTime
 let clock = 0
+// Spring timings, computed once. Opacity and wipe progress must not pass 1, so both are
+// critically damped. The incoming page may ring a little, since it only scales.
+// Element.animate throws on an easing it cannot parse, so older engines keep the
+// previous curves and skip the landing.
+const springs = CSS.supports('transition-timing-function', 'linear(0, 1)')
+const fade = springs ? springEasing(1.2, 1) : { duration: 760, easing: 'ease-in-out' }
+const unveil = springs ? springEasing(1.1, 1) : { duration: 1050 }
+const landing = springs && springEasing(1.2, 0.6)
 
 function describe(work) {
   position.textContent = `${number(current + 1)} / ${number(works.length)}`
@@ -171,11 +179,15 @@ function reveal(media, asText, switching, id) {
     previous.firstElementChild.surface?.(1)
   }
   wipe = null
+  const sameWork = previous?.dataset.work === id
   for (const old of [...artwork.children]) {
     if (old !== previous) old.remove()
-    else old.getAnimations().forEach(animation => animation.cancel())
+    // A page that is still landing keeps its motion under the next page; a mode
+    // switch needs both layers at rest so the glyphs cover the same strokes.
+    else old.getAnimations().forEach(animation => {
+      if (sameWork || animation !== old.landing) animation.cancel()
+    })
   }
-  const sameWork = previous?.dataset.work === id
   const next = mount(media, id, sameWork ? previous.start : clock)
   if (!previous || reduced.matches) {
     previous?.remove()
@@ -191,23 +203,30 @@ function reveal(media, asText, switching, id) {
     const canvas = glyphs.firstElementChild
     canvas.surface(asText ? 0 : 1)
     // The scene erases moving glyphs with paper. Wait until it covers the original.
-    animation = glyphs.lastElementChild.animate([
+    // Mirror the keyframes instead of reversing the direction, so the spring leads
+    // with its fast part both ways. Progress then counts toward the target mode.
+    const keyframes = [
       { opacity: 0 }, { opacity: 0, offset: asciiPaperReady }, { opacity: 1 },
-    ], {
-      duration: 1050, fill: 'both', direction: asText ? 'normal' : 'reverse',
-    })
+    ]
+    if (!asText) {
+      keyframes.reverse()
+      keyframes[1].offset = 1 - asciiPaperReady
+    }
+    animation = glyphs.lastElementChild.animate(keyframes, { ...unveil, fill: 'both' })
     Object.assign(animation, { from: previous, to: next })
     wipe = animation
     // A manual switch also runs when the slideshow is paused.
     function surface() {
       if (wipe !== animation) return
       const { progress } = animation.effect.getComputedTiming()
-      if (progress !== null) canvas.surface(progress)
+      if (progress !== null) canvas.surface(asText ? progress : 1 - progress)
       requestAnimationFrame(surface)
     }
     requestAnimationFrame(surface)
   } else {
-    animation = next.animate({ opacity: [0, 1] }, { duration: 760, easing: 'ease-in-out' })
+    animation = next.animate({ opacity: [0, 1] }, fade)
+    // The new page lands slightly large and settles with one small rebound.
+    if (landing) next.landing = next.animate({ transform: ['scale(1.012)', 'none'] }, landing)
   }
   animation.onfinish = () => {
     if (!next.isConnected || !previous.isConnected) return

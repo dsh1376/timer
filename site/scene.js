@@ -14,8 +14,9 @@ function createScene(layer, media, id) {
     delay: seed(i), depth: seed(i + 200), speed: seed(i + 600),
   }))
 
+  // Each scattered glyph is a mass on a spring anchored at its home cell, in device pixels.
   const scattered = new Map()
-  let pointer, lastMotion
+  let pointer, aim, lastMotion
   let patches, lastSource
   function resize() {
     // A srcset swap clears naturalWidth for a moment. Wait for the load event rather
@@ -29,10 +30,11 @@ function createScene(layer, media, id) {
     const pixels = img ? Math.max(1, Math.min(3840, file || 3840, Math.ceil(width * devicePixelRatio))) : media.width
     const source = img ? img.currentSrc : media.version
     // The visible crop can change even when the canvas resolution stays the same.
-    if (pointer) pointer = { x: pointer.x, y: pointer.y }
+    if (pointer) pointer = { x: pointer.x, y: pointer.y, time: pointer.time }
     if (patches && layer.width === pixels && lastSource === source) return false
     lastSource = source
     scattered.clear()
+    aim = null
     layer.width = pixels
     layer.height = Math.round(pixels * ratio)
     ctx.setTransform(layer.width / 1000, 0, 0, layer.height / 1000, 0, 0)
@@ -45,13 +47,24 @@ function createScene(layer, media, id) {
   // Sample the most recent mouse position once per frame, even on high-rate mice.
   function hover(event) {
     if (pointer && pointer.x === event.clientX && pointer.y === event.clientY) return
-    pointer = { x: event.clientX, y: event.clientY }
+    pointer = { x: event.clientX, y: event.clientY, time: event.timeStamp }
   }
 
   function leave() {
     pointer = null
+    aim = null
   }
 
+  // Underdamped, so a released glyph overshoots its cell and wobbles a little.
+  const scatterOmega = 2 * PI * 2.6
+  const scatterStiffness = scatterOmega ** 2
+  const scatterDamping = 2 * 0.5 * scatterOmega
+  // How strongly a glyph is dragged along the pointer's motion, per second.
+  const scatterDrag = 10
+
+  // Map the latest pointer sample to layer pixels, start springs for the glyphs under it,
+  // and kick them along a swipe. The kick grows with the square of the speed, as air
+  // drag does, so a fast swipe flings glyphs further than a slow pass over the same path.
   function scatter() {
     // Undo object-fit: cover and the painting's focus offset before picking cells.
     const rect = media.getBoundingClientRect()
@@ -60,6 +73,21 @@ function createScene(layer, media, id) {
     const { columns, rows, letters, cell, tint } = media
     const x = (pointer.x - rect.left + (media.width * scale - rect.width) * fx / 100) / scale
     const y = (pointer.y - rect.top + (media.height * scale - rect.height) * fy / 100) / scale
+    let vx = 0
+    let vy = 0
+    let span = 0
+    let boost = 0
+    if (aim && pointer.time > aim.time) {
+      const gap = (pointer.time - aim.time) / 1000
+      // A move after a long rest is a slow move. Cap the speed of a jump between samples.
+      span = Math.min(gap, 1 / 30)
+      const speed = Math.hypot(x - aim.x, y - aim.y) / gap
+      const limit = Math.min(1, 400 * cell.width / Math.max(speed, 1e-9)) / gap
+      vx = (x - aim.x) * limit
+      vy = (y - aim.y) * limit
+      boost = Math.min(Math.hypot(vx, vy) / (80 * cell.width), 2.5)
+    }
+    aim = { x, y, time: pointer.time }
     const radius = 7 * cell.width
     const left = Math.max(0, Math.floor((x - radius) / cell.width))
     const top = Math.max(0, Math.floor((y - radius) / cell.height))
@@ -69,49 +97,74 @@ function createScene(layer, media, id) {
       for (let col = left; col < right; col++) {
         const i = row * columns + col
         if (letters[i] === 32) continue
-        const dx = (col + 0.5) * cell.width - x
-        const dy = (row + 0.5) * cell.height - y
+        let p = scattered.get(i)
+        const dx = (col + 0.5) * cell.width + (p ? p.x.x : 0) - x
+        const dy = (row + 0.5) * cell.height + (p ? p.y.x : 0) - y
         const distance = Math.hypot(dx, dy)
         if (distance >= radius) continue
-        let p = scattered.get(i)
         if (!p) {
           const rgb = tint.subarray(4 * i, 4 * i + 3)
-          p = { col, row, char: String.fromCharCode(letters[i]), color: 'rgb(' + rgb.join(',') + ')', dx: 0, dy: 0 }
+          p = { col, row, char: String.fromCharCode(letters[i]), color: 'rgb(' + rgb.join(',') + ')', x: { x: 0, v: 0 }, y: { x: 0, v: 0 } }
           scattered.set(i, p)
         }
-        const travel = 3 * cell.width * (1 - distance / radius) ** 2
-        p.tx = distance ? travel * dx / distance : travel
-        p.ty = distance ? travel * dy / distance : 0
-        // Hold the cell open until the mouse moves on or leaves.
-        p.hold = pointer
+        const kick = scatterDrag * span * boost * (1 - distance / radius) ** 2
+        p.x.v += vx * kick
+        p.y.v += vy * kick
       }
     }
   }
 
   function drawScatter() {
     const now = performance.now()
-    const dt = scattered.size ? now - lastMotion : 16
+    // A hidden tab or a long frame must not fling glyphs.
+    const dt = Math.min(scattered.size ? now - lastMotion : 16, 50) / 1000
     lastMotion = now
     if (pointer && !pointer.done) {
       pointer.done = true
       scatter()
     }
     const { width: w, height: h, font, size } = media.cell
+    const radius = 7 * w
+    const reach = 4 * w
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.font = font
     ctx.fillStyle = asciiGround
-    const push = 1 - Math.exp(-dt / 36)
-    const settle = 1 - Math.exp(-dt / 95)
     // Clear the old positions together so one cell cannot erase a neighbour in flight.
     for (const [i, p] of scattered) {
-      const held = p.hold === pointer
-      const ease = held ? push : settle
-      p.dx += ((held ? p.tx : 0) - p.dx) * ease
-      p.dy += ((held ? p.ty : 0) - p.dy) * ease
-      p.moving = Math.max(Math.abs(p.dx), Math.abs(p.dy)) >= 0.5
+      // The pointer repels while it stays, falling off with distance, so a resting
+      // pointer holds the glyphs open. The force enters as a shift of the anchor.
+      let px = 0
+      let py = 0
+      if (pointer && aim) {
+        const dx = (p.col + 0.5) * w + p.x.x - aim.x
+        const dy = (p.row + 0.5) * h + p.y.x - aim.y
+        const distance = Math.hypot(dx, dy)
+        if (distance < radius) {
+          const push = 4 * w * (1 - distance / radius) ** 2
+          px = distance ? push * dx / distance : push
+          py = distance ? push * dy / distance : 0
+        }
+      }
+      springStep(p.x, px, dt, scatterStiffness, scatterDamping)
+      springStep(p.y, py, dt, scatterStiffness, scatterDamping)
+      // Stop at the cap and drop the outward speed, as if on a tether.
+      const offset = Math.hypot(p.x.x, p.y.x)
+      if (offset > reach) {
+        const ux = p.x.x / offset
+        const uy = p.y.x / offset
+        p.x.x = ux * reach
+        p.y.x = uy * reach
+        const out = p.x.v * ux + p.y.v * uy
+        if (out > 0) {
+          p.x.v -= out * ux
+          p.y.v -= out * uy
+        }
+      }
+      p.moving = Math.max(Math.abs(p.x.x), Math.abs(p.y.x)) >= 0.5
+      const still = Math.hypot(p.x.v, p.y.v) < 0.5 * scatterOmega
       if (!p.moving) {
-        if (!held) scattered.delete(i)
+        if (still && Math.hypot(px, py) < 0.5) scattered.delete(i)
         continue
       }
       const x = Math.round(p.col * w)
@@ -123,8 +176,8 @@ function createScene(layer, media, id) {
     for (const p of scattered.values()) {
       if (!p.moving) continue
       ctx.fillStyle = ctx.strokeStyle = p.color
-      const x = Math.round((p.col + 0.5) * w + p.dx)
-      const y = Math.round((p.row + 0.5) * h + p.dy)
+      const x = Math.round((p.col + 0.5) * w + p.x.x)
+      const y = Math.round((p.row + 0.5) * h + p.y.x)
       asciiGlyph(ctx, p.char, p.char === '|' ? x + half : x, p.char === '-' ? y + half : y, size)
     }
     ctx.restore()
@@ -219,33 +272,69 @@ function createScene(layer, media, id) {
     ctx.restore()
   }
 
-  // Two trains of gusts cross the field from right to left. Each front rises fast and dies
-  // away slowly. Every front leaves the field before it wraps, so the loop has no seam.
-  function cypressesFronts(t) {
-    return [[8.3, 0, 0], [13.1, 0.55, 50]].map(([period, offset, salt]) => {
-      const q = t / period + offset
-      const k = Math.floor(q)
-      return [1350 - 1800 * (q - k), 0.5 + 0.5 * seed(k + salt)]
-    })
+  // A damped spring pushed by a gust that lasts `width` seconds, as a function of the
+  // time since the gust began, scaled so its first swing peaks at 1. A push that takes
+  // time starts the motion smoothly, where a kick would jerk it.
+  function cypressesPush(frequency, damping, width) {
+    const response = age => springSettle(age, frequency, damping) - springSettle(age - width, frequency, damping)
+    let peak = 0
+    for (let k = 1; k <= 400; k++) peak = Math.max(peak, response(k / 400 / frequency))
+    return age => response(age) / peak
   }
 
-  function cypressesPulse(u, soft = 1) {
-    if (u < 0) return u > -70 * soft ? 0.5 + 0.5 * cos(PI * u / (70 * soft)) : 0
-    return u < 280 * soft ? 0.5 + 0.5 * cos(PI * u / (280 * soft)) : 0
+  // Two trains of gusts cross the field from right to left, each at its own speed.
+  // A front still rings behind it when the next one starts, so the three before it
+  // come too, which the slow tree needs; anything older has died away, and the loop
+  // has no seam.
+  function cypressesFronts(t) {
+    const list = []
+    for (const [period, offset, salt] of [[8.3, 0, 0], [13.1, 0.55, 50]]) {
+      const q = t / period + offset
+      const k = Math.floor(q)
+      for (let back = 0; back < 4; back++) {
+        list.push([1350 - 1800 * (q - k + back), 0.5 + 0.5 * seed(k - back + salt), 1800 / period])
+      }
+    }
+    return list
+  }
+
+  // A stalk struck by a front: it bends, springs back past upright a little and settles.
+  // `age` is the time since the front reached it.
+  const cypressesStalk = cypressesPush(0.55, 0.6, 0.2)
+  function cypressesBend(age) {
+    return age > 0 && age < 4 ? cypressesStalk(age) : 0
   }
 
   // Fronts lie across the field in perspective: nearer wheat is reached a little later.
   // Pass `fronts` when calling per cell, so they are computed once per frame.
-  function cypressesGust(x, y, t, soft, fronts = cypressesFronts(t)) {
+  function cypressesGust(x, y, t, fronts = cypressesFronts(t)) {
     const s = x + 0.45 * (y - 850)
     let sum = 0
-    for (const [front, strength] of fronts) sum += strength * cypressesPulse(s - front, soft)
+    for (const [front, strength, speed] of fronts) sum += strength * cypressesBend((s - front) / speed)
     return Math.min(1, sum)
   }
 
-  // The tree takes the gust slowly and leans left from the tip; a faint sway never stops.
+  // The tree is heavier than the wheat. It takes each gust late, leans left from the
+  // tip and swings back slowly; a faint sway never stops.
+  const cypressesTrunk = cypressesPush(0.2, 0.3, 0.6)
   function cypressesLean(t) {
-    return -7 * cypressesGust(858, 850, t - 0.3, 2.4) + 0.8 * sin(t * 0.57)
+    let sum = 0
+    for (const [front, strength, speed] of cypressesFronts(t)) sum += strength * cypressesTrunk((858 - front) / speed - 0.3)
+    return -4.5 * sum + 0.8 * sin(t * 0.57)
+  }
+
+  // How far the curls have wound, about -1 to 1. Every 4.75 s they are let go toward the
+  // other side and swing there like a spring, a little past it and back. The cycle
+  // before still settles at the start of this one, so its tail is summed too.
+  function cypressesWind(t) {
+    const q = t / 9.5
+    const k = Math.floor(q)
+    let w = 0
+    for (let c = k - 1; c <= k; c++) {
+      const age = (q - c) * 9.5
+      w += springSettle(age, 0.24, 0.65) - springSettle(age - 4.75, 0.24, 0.65)
+    }
+    return 2 * w - 1
   }
 
   // Swirls of sky: centre and radius in grid units, and the sense of each curl.
@@ -378,13 +467,17 @@ function createScene(layer, media, id) {
     return tile
   }
 
-  // The gust profile along the direction of travel, for light in the wheat glyphs.
+  // The first forward swing of a stalk over time, for light in the wheat glyphs. A front
+  // stretches it along the field by its own speed. The recoil bends the stalk away
+  // from the wind and turns its dark side up, so it adds no light.
+  let cypressesSwing = 0.05
+  while (cypressesBend(cypressesSwing) > 0) cypressesSwing += 0.01
   function cypressesProfile() {
     const tile = document.createElement('canvas')
     tile.width = 256
     tile.height = 1
     const data = new ImageData(256, 1)
-    for (let i = 0; i < 256; i++) data.data[4 * i + 3] = 255 * cypressesPulse(-70 + (i + 0.5) * 350 / 256)
+    for (let i = 0; i < 256; i++) data.data[4 * i + 3] = 255 * cypressesBend((i + 0.5) / 256 * cypressesSwing)
     tile.getContext('2d').putImageData(data, 0, 0)
     return tile
   }
@@ -394,11 +487,10 @@ function createScene(layer, media, id) {
     const sy = layer.height / 1000
     patches[0] ??= cypressesCurls.map(([x, y, r]) => cypressesCurl(x, y, r))
     cypressesCurls.forEach(([x, y, , sense], n) => {
-      const phase = t * tau / 9.5 + 2.1 * n
       patches[0][n].forEach(({ tile, R }, k) => {
         ctx.save()
         ctx.setTransform(1, 0, 0, 1, x * sx, y * sy)
-        ctx.rotate(sense * (0.03 + 0.015 * k) * sin(phase - 0.5 * k))
+        ctx.rotate(sense * (0.03 + 0.015 * k) * cypressesWind(t + (2.1 * n - 0.5 * k) * 9.5 / tau))
         ctx.drawImage(tile, -R, -R)
         ctx.restore()
       })
@@ -412,8 +504,9 @@ function createScene(layer, media, id) {
     for (let warm = 0; warm < paints.length; warm++) {
       ctx.fillStyle = paints[warm]
       for (let u = 0; u < width; u += step) {
-        const f = cypressesGust((u + step / 2) / sx, 690, t, 1, fronts)
-        if (f < (warm ? 0.04 : 0.004)) continue
+        const f = cypressesGust((u + step / 2) / sx, 690, t, fronts)
+        // Recoiling stalks lean back with the wind behind them, but show no light side.
+        if (warm ? f < 0.04 : Math.abs(f) < 0.004) continue
         const gust = f * (1 + 0.18 * sin(t * 3.4 - u / sx * 0.05))
         const top = 0.9 * sx * gust
         const depth = 4.4 / 266 * sx / sy * gust
@@ -451,16 +544,18 @@ function createScene(layer, media, id) {
       ctx.save()
       ctx.translate(x, y)
       ctx.scale(1, round)
-      ctx.rotate(sense * t * tau / 36 + n)
+      ctx.rotate(sense * (t * tau / 36 + 0.15 * cypressesWind(t + 2.1 * n * 9.5 / tau)) + n)
       ctx.globalAlpha = 0.5
       ctx.drawImage(patches[1][sense > 0 ? 1 : 0], -r, -r, 2 * r, 2 * r)
       ctx.restore()
     })
     // The gust front lights the wheat as it crosses.
     const fronts = cypressesFronts(t)
-    for (const [front, strength] of fronts) {
+    for (const [front, strength, speed] of fronts) {
+      const length = speed * cypressesSwing
+      if (front + length < -150) continue
       ctx.save()
-      ctx.transform(350 / 256, 0, -0.45, 1, front - 70 + 0.45 * 850, 0)
+      ctx.transform(length / 256, 0, -0.45, 1, front + 0.45 * 850, 0)
       ctx.globalAlpha = 0.8 * strength
       ctx.drawImage(patches[2], 0, 690, 256, 310)
       ctx.restore()
@@ -485,7 +580,7 @@ function createScene(layer, media, id) {
     patches[4] ??= cypressesCells((r, g, b, x, y, letter, i) => x > 740 && x < 960 && y < 600 && (letter === 124 || letter === 47)
       && [-2, -1, 0, 1, 2].some(d => foliage(i + d)) && { height: (1 - y / 600) ** 1.5 })
     // Each cell flips at its own threshold and the flip is short, so few cells are caught halfway.
-    cypressesMarks(patches[3], '\\', '#b18132', cell => 6 * (cypressesGust(cell.x, cell.y, t, 1, fronts) - 0.5 - 0.3 * seed(cell.i + 5)))
+    cypressesMarks(patches[3], '\\', '#b18132', cell => 6 * (cypressesGust(cell.x, cell.y, t, fronts) - 0.5 - 0.3 * seed(cell.i + 5)))
     cypressesMarks(patches[4], '\\', '#4e804f', cell => 6 * (1.3 * stir * cell.height - 0.15 - 0.2 * seed(cell.i + 6)))
   }
 
@@ -495,9 +590,18 @@ function createScene(layer, media, id) {
   }
 
   // ==== sunday ====
-  // The breeze in the canopy, felt a moment later further right.
+  // Gusts in the canopy, felt a moment later further right. Each branch is a damped
+  // spring of its own stiffness: a gust pushes it, and it swings and rings down. Older
+  // gusts have died away, so leaving them out leaves no seam.
+  const sundayBoughs = [0, 1, 2, 3].map(n => cypressesPush(0.24 + 0.033 * n, 0.22, 0.9))
   function sundayBreeze(x, t, i) {
-    return 0.7 * sin(t * 0.83 - x * 0.006 + i) + 0.3 * sin(t * 1.97 - x * 0.015 + 2 * i)
+    const local = t - x / 140
+    const k = Math.floor(local / 5.5)
+    const bough = sundayBoughs[Math.floor(4 * seed(i + 40))]
+    let sway = 0
+    for (let g = k - 3; g <= k; g++) sway += (0.45 + 0.55 * seed(g + 700)) * bough(local - (g + 0.6 * seed(g + 730)) * 5.5)
+    // Leaves still flutter a little between gusts.
+    return 0.75 * sway + 0.25 * sin(t * 1.97 - x * 0.015 + 2 * i)
   }
 
   // Light through the leaves: [x, y, rx, ry] in grid units. Sun lands in the shade and
@@ -603,13 +707,22 @@ function createScene(layer, media, id) {
     return [x + 7 * sway, y + 1.2 * sundayBreeze(x, t + 1.3, i), 0.55 + 0.45 * sin(t * 0.61 + 1.7 * i + 0.8 * sway)]
   }
 
-  // Bands of swell on the river: [x, y, strength] in grid units. Each band fades in and
-  // out of its run, so it never pops at the wrap.
+  // Bands of swell on the river: [x, y, strength] in grid units. Each band rises at the
+  // start of its run like a released spring, a little past its height, and holds; it
+  // dies away before the run ends. It starts and ends at rest, so it never pops at the wrap.
   function sundaySwell(t) {
     return Array.from({ length: 9 }, (_, k) => {
       const p = fract(t * (0.018 + 0.004 * seed(k)) + seed(k + 30))
-      return [650 * p - 160, 190 + 48 * k, sin(PI * p)]
+      const fade = unit((1 - p) / 0.45)
+      return [650 * p - 160, 190 + 48 * k, 0.9 * springSettle(p, 1.4, 0.5) * fade * fade * (3 - 2 * fade)]
     })
+  }
+
+  // How much swell runs under one row of a strip of water centred at `middle`.
+  function sundayRowSwell(gy, middle, swell) {
+    let depth = 0
+    for (const [x, y, a] of swell) depth = Math.max(depth, a * Math.exp(-(((gy - y) / 22) ** 2) - ((x - middle) / 330) ** 2))
+    return depth
   }
 
   // The river in the sun, masked to open water.
@@ -662,14 +775,16 @@ function createScene(layer, media, id) {
     patches[0] ??= sundayMasks(sample, img.naturalWidth, img.naturalHeight)
     const [shadeMask, sunMask, waterMask] = patches[0]
 
-    // Rows of water slide a little to and fro; the swell travels down the river.
+    // Rows of water slide a little to and fro, further where the swell runs under them.
     patches[1] ??= [sundayWater(waterMask, 0, 180, 610, 305), sundayWater(waterMask, 0, 300, 125, 625)]
+    const swell = sundaySwell(t)
     ctx.save()
     for (const { paint, width, height, left, top } of patches[1]) {
       ctx.fillStyle = paint
+      const middle = (left + width / 2) / sx
       for (let y = 0; y < height; y += 2) {
         const gy = (top + y) * 1000 / layer.height
-        const dx = 1.4 * sx * sin(gy * 0.45 - t * 1.6) * (0.65 + 0.35 * sin(t * 0.47 + gy * 0.03))
+        const dx = 1.4 * sx * sin(gy * 0.45 - t * 1.6) * (0.6 + 0.45 * sundayRowSwell(gy, middle, swell))
         ctx.setTransform(1, 0, 0, 1, left + dx, top)
         ctx.fillRect(0, y, width, 2)
       }
@@ -773,6 +888,15 @@ function createScene(layer, media, id) {
     })
   }
   const bridgeFalloff = d => bridgeSmooth(1, 0, d)
+  // A breath raises wavelets as it comes. Once its middle has passed they ring down,
+  // as on a struck pond, so each patch trails a wake upwind of it. `u` and `v` are in
+  // radii of the patch, and the wake reaches `bridgeTail` radii past its upwind edge.
+  const bridgeTail = 1.25
+  function bridgeStir(u, v) {
+    if (u >= 1 || v <= -1 || v >= 1 || u <= -1 - bridgeTail) return 0
+    if (u >= 0) return bridgeFalloff(Math.hypot(u, v))
+    return bridgeFalloff(Math.abs(v)) * Math.exp(u / 0.5) * bridgeSmooth(-1 - bridgeTail, -0.6 - bridgeTail, u)
+  }
   // Wavelets travel toward the viewer. Perspective shortens them in the distance.
   function bridgeSwell(y, t, scale) {
     const phase = scale * Math.log((y - 190) / 200) - 1.1 * t
@@ -825,13 +949,14 @@ function createScene(layer, media, id) {
     wc.drawImage(probe, mw - 1, 0, 1, mh, pad + mw, 0, pad, mh)
     tc.globalCompositeOperation = 'destination-in'
     tc.drawImage(wide, margin - pad * scale, 0, wide.width * scale, height)
-    // The breeze outline, drawn with the same falloff the ASCII mode computes per cell.
+    // The breeze and its wake, drawn with the same stir the ASCII mode computes per cell.
     const blob = document.createElement('canvas')
-    blob.width = blob.height = 64
+    blob.width = Math.round(32 * (2 + bridgeTail))
+    blob.height = 64
     const bc = blob.getContext('2d')
-    const shape = bc.createImageData(64, 64)
-    for (let i = 0; i < 64 * 64; i++) {
-      shape.data[4 * i + 3] = 255 * bridgeFalloff(Math.hypot((i % 64 + 0.5) / 32 - 1, (Math.floor(i / 64) + 0.5) / 32 - 1))
+    const shape = bc.createImageData(blob.width, 64)
+    for (let i = 0; i < blob.width * 64; i++) {
+      shape.data[4 * i + 3] = 255 * bridgeStir((i % blob.width + 0.5) / 32 - 1 - bridgeTail, (Math.floor(i / blob.width) + 0.5) / 32 - 1)
     }
     bc.putImageData(shape, 0, 0)
     const mask = document.createElement('canvas')
@@ -858,7 +983,7 @@ function createScene(layer, media, id) {
     const my = mask.height / (1000 - gridTop)
     for (const b of breeze) {
       // Work only inside this breeze, so the cost follows its size, not the pond's.
-      const x0 = Math.max(0, Math.floor((b.x - b.rx) * px))
+      const x0 = Math.max(0, Math.floor((b.x - b.rx * (1 + bridgeTail)) * px))
       const x1 = Math.min(buffer.width, Math.ceil((b.x + b.rx) * px))
       const y0 = Math.max(0, Math.floor((b.y - b.ry) * py) - top)
       const y1 = Math.min(buffer.height, Math.ceil((b.y + b.ry) * py) - top)
@@ -882,7 +1007,7 @@ function createScene(layer, media, id) {
       mc.clearRect(0, 0, mask.width, mask.height)
       mc.drawImage(probe, 0, 0)
       mc.globalCompositeOperation = 'destination-in'
-      mc.drawImage(blob, (b.x - b.rx) * mask.width / 1000, (b.y - b.ry - gridTop) * my, 2 * b.rx * mask.width / 1000, 2 * b.ry * my)
+      mc.drawImage(blob, (b.x - b.rx * (1 + bridgeTail)) * mask.width / 1000, (b.y - b.ry - gridTop) * my, b.rx * (2 + bridgeTail) * mask.width / 1000, 2 * b.ry * my)
       bc.globalCompositeOperation = 'destination-in'
       bc.drawImage(mask, 0, 0, buffer.width, buffer.height)
       bc.restore()
@@ -948,14 +1073,13 @@ function createScene(layer, media, id) {
       if (b.a < 0.01) continue
       const r0 = Math.max(first, Math.floor((b.y - b.ry) * rows / 1000))
       const r1 = Math.min(rows - 1, Math.ceil((b.y + b.ry) * rows / 1000))
-      const c0 = Math.max(0, Math.floor((b.x - b.rx) * columns / 1000))
+      const c0 = Math.max(0, Math.floor((b.x - b.rx * (1 + bridgeTail)) * columns / 1000))
       const c1 = Math.min(columns - 1, Math.ceil((b.x + b.rx) * columns / 1000))
       for (let row = r0; row <= r1; row++) {
         const v = ((row + 0.5) * 1000 / rows - b.y) / b.ry
         for (let col = c0; col <= c1; col++) {
           const u = ((col + 0.5) * 1000 / columns - b.x) / b.rx
-          const d = u * u + v * v
-          if (d < 1) gust[row * columns + col] += b.a * bridgeFalloff(Math.sqrt(d))
+          gust[row * columns + col] += b.a * bridgeStir(u, v)
         }
       }
     }
@@ -1000,12 +1124,38 @@ function createScene(layer, media, id) {
   // One grid unit across is this much wider than one unit down.
   const moonAspect = 2560 / 2040
 
+  // The distance a veil gains from one gust of wind that rises at once and dies away.
+  // The veil has mass and drag, so it speeds up and slows down smoothly.
+  function moonPush(t) {
+    return (fallDistance(t, 1, 0, 0.08) - fallDistance(t, 1, 0, 0.15)) / 0.07
+  }
+
+  // The share of its run a veil has covered `at` seconds into a run of `length` seconds
+  // from `start`. A steady wind carries it; gusts every 30 s or so, shared by all veils,
+  // push it on. Only gusts early in the run count, and their push is scaled to a fixed
+  // share of the run, so every run still ends where it should.
+  function moonDrift(start, length, at) {
+    let push = 0
+    let total = 0
+    for (let m = Math.floor(start / 30); m * 30 < start + length; m++) {
+      const gust = (m + 0.5 * seed(m + 400)) * 30
+      if (gust < start || gust > start + 0.75 * length) continue
+      const strength = 0.4 + 0.6 * seed(m + 450)
+      push += strength * moonPush(start + at - gust)
+      total += strength * moonPush(start + length - gust)
+    }
+    return total > 0 ? 0.75 * at / length + 0.25 * push / total : at / length
+  }
+
   // Thin veils of cloud drift left to right, one schedule for both modes.
   function moonVeils(t) {
     return [0, 1, 2, 3, 4].map(i => {
-      const p = fract(t / (84 + 23 * i) + seed(i + 3))
+      const length = 84 + 23 * i
+      const q = t / length + seed(i + 3)
+      const p = fract(q)
+      const start = (Math.floor(q) - seed(i + 3)) * length
       return {
-        i, x: -330 + 1660 * p, y: [392, 452, 516, 574, 630][i] + 12 * sin(t * 0.05 + 2 * i),
+        i, x: -330 + 1660 * moonDrift(start, length, p * length), y: [392, 452, 516, 574, 630][i] + 12 * sin(t * 0.05 + 2 * i),
         rx: 300 + 140 * seed(i + 7), ry: 44 + 22 * seed(i + 11), a: sin(PI * p),
       }
     })
@@ -1079,11 +1229,26 @@ function createScene(layer, media, id) {
     return top + (bottom - top) * fy
   }
 
-  // The halo swells while a veil crosses the crescent, then settles very slowly.
-  function moonHalo(veils, t) {
+  // How much mist lies over the crescent.
+  function moonCover(veils) {
     let cover = 0
     for (const v of veils) cover += v.a * moonVeilSmooth((moonX - v.x) / v.rx, (moonY - v.y) / v.ry, v.i)
-    return { cover: unit(cover), breath: 0.5 + 0.5 * sin(t * 0.11) }
+    return unit(cover)
+  }
+
+  // The halo is a slightly underdamped spring driven by the cover: it opens a little
+  // after a veil crosses the crescent, closes slowly when the veil has gone, and dips
+  // just past rest. It sums the spring's step response to each change of cover over
+  // the last 24 s, so it stays a pure function of t; the spring has settled from older ones.
+  function moonHalo(veils, t) {
+    let after = moonCover(veils)
+    let open = 0
+    for (let j = 1; j <= 80; j++) {
+      const before = moonCover(moonVeils(t - 0.3 * j))
+      open += (after - before) * springSettle((j - 0.5) * 0.3, 0.05, 0.7)
+      after = before
+    }
+    return { cover: Math.max(-0.1, open + after), breath: 0.5 + 0.5 * sin(t * 0.11) }
   }
 
   // Original: sky mask, veil textures and light map are built once.
@@ -1285,10 +1450,38 @@ function createScene(layer, media, id) {
     const lift = 2.4 * waveSmooth(top, top + 70, y) * (1 - waveSmooth(935, 995, y)) * waveSmooth(0, 50, x) * (1 - waveSmooth(950, 1000, x))
     return { x: 0.35 * lift, y: -lift, lag: 0.32 + 0.22 * x / 1000 }
   }
-  // One surge per cycle: a quicker rise, a slow return and a short rest at the seam.
-  const wavePulse = u => {
-    u = fract(u)
-    return waveSmooth(0, 0.3, u) * (1 - waveSmooth(0.32, 0.88, u))
+  // Where a damped spring lags behind a rest point that moves at unit speed from t = 0.
+  // Differences of it give the response to any drive built from straight ramps.
+  function waveRamp(t, frequency, damping) {
+    if (t <= 0) return 0
+    const omega = tau * frequency
+    if (damping >= 1) return t - 2 / omega + Math.exp(-omega * t) * (2 / omega + t)
+    const omegaD = omega * Math.sqrt(1 - damping * damping)
+    return t - 2 * damping / omega + Math.exp(-damping * omega * t)
+      * (2 * damping / omega * cos(omegaD * t) + (2 * damping * damping - 1) / omegaD * sin(omegaD * t))
+  }
+  // One surge per 9 s cycle drives the water like a mass on a spring: the sea is pushed up
+  // within a second, held, then let down over five. The water climbs with momentum, its
+  // crest overshoots the held height, and after the fall it dips a little and settles.
+  // The near sea is heavier, so it answers more slowly and rings longer.
+  const waveSprings = [[0.3, 0.55], [0.2, 0.5]]
+  let waveTables
+  function waveResponse(s, [frequency, damping]) {
+    const ramp = r => waveRamp(r, frequency, damping)
+    return 0.9 * (ramp(s) - ramp(s - 1) - (ramp(s - 2.6) - ramp(s - 7.4)) / 4.8)
+  }
+  // Sampled once per field. Each sample adds the ringing left by earlier surges, so the
+  // cycle joins itself without a step.
+  const wavePulse = (u, heavy) => {
+    waveTables ??= waveSprings.map(spring => Float32Array.from({ length: 1025 }, (_, i) => {
+      let sum = 0
+      for (let m = 0; m < 4; m++) sum += waveResponse((i / 1024 + m) * 9, spring)
+      return sum
+    }))
+    const table = waveTables[heavy ? 1 : 0]
+    const x = fract(u) * 1024
+    const i = Math.min(1023, Math.floor(x))
+    return table[i] + (table[i + 1] - table[i]) * (x - i)
   }
 
   // Redraw the moving parts of the print in thin sheared columns. Each column follows the
@@ -1332,8 +1525,8 @@ function createScene(layer, media, id) {
       ctx.fillStyle = texture
       for (const { left, width, data, segments } of columns) {
         for (let k = 0; k <= knots; k++) {
-          const a = wavePulse(phase - data[k * 6 + 2])
-          const b = wavePulse(phase - data[k * 6 + 5])
+          const a = wavePulse(phase - data[k * 6 + 2], false)
+          const b = wavePulse(phase - data[k * 6 + 5], true)
           shift[2 * k] = data[k * 6] * a + data[k * 6 + 3] * b
           shift[2 * k + 1] = data[k * 6 + 1] * a + data[k * 6 + 4] * b
         }
@@ -1381,19 +1574,21 @@ function createScene(layer, media, id) {
       if (blue === 0) continue
       let weight = 0
       let lag = 0
-      for (const field of fields) {
+      let heavy = 0
+      fields.forEach((field, f) => {
         const d = field(x, y)
         const reach = unit(Math.hypot(d.x, d.y) / 2.2)
-        if (reach > weight) [weight, lag] = [reach, d.lag]
-      }
-      if (weight * blue > 0.02) cells.push(i, weight * blue, lag)
+        if (reach > weight) [weight, lag, heavy] = [reach, d.lag, f]
+      })
+      if (weight * blue > 0.02) cells.push(i, weight * blue, lag, heavy)
     }
     const tint = new ImageData(columns, rows)
     // Hokusai's pale blue, the lightest tone of the printed wave.
     for (let i = 0; i < columns * rows; i++) tint.data.set([132, 184, 214], 4 * i)
     return phase => {
-      for (let n = 0; n < cells.length; n += 3) {
-        tint.data[4 * cells[n] + 3] = 235 * cells[n + 1] * wavePulse(phase - cells[n + 2])
+      // The dip below rest after a surge clamps to no tint.
+      for (let n = 0; n < cells.length; n += 4) {
+        tint.data[4 * cells[n] + 3] = 235 * cells[n + 1] * wavePulse(phase - cells[n + 2], cells[n + 3])
       }
       tintGlyphs(tint)
     }
@@ -1411,14 +1606,22 @@ function createScene(layer, media, id) {
   const parisTips = [[469, 357], [526, 372], [694, 385], [859, 417], [732, 267], [826, 315], [866, 365]]
   // Each tip gathers a bead, lets it fall for half a second and starts again.
   // Both modes share this timing, so a mode switch keeps every drop in place.
+  // Air drag per second. It caps the drop's speed, so the fall accelerates less and less.
+  const parisDrag = 1.5
+  const parisFall = 0.5
   function parisDrip(i, t) {
     const period = 3.4 + 2.6 * seed(i + 31)
-    const u = fract(t / period + seed(i + 47))
-    const release = 1 - 0.5 / period
+    const time = fract(t / period + seed(i + 47)) * period
+    const hold = period - parisFall
     const [x, y] = parisTips[i]
-    if (u < release) return { x, y, bead: parisSmooth(0.04, 0.9, u / release), drop: -1 }
-    const drop = (u - release) / (1 - release)
-    return { x, y: y + (58 + 44 * seed(i + 53)) * drop * drop, bead: 0, drop }
+    // Surface tension pulls the swelling bead like a spring: it bulges a little past its
+    // size, draws back and is still by the time it lets go.
+    if (time < hold) return { x, y, bead: springSettle(time, 1 / hold, 0.6), drop: -1 }
+    const s = time - hold
+    // Gravity is scaled so each drop still ends at its own depth below the tip.
+    const depth = (58 + 44 * seed(i + 53)) / fallDistance(parisFall, 0, 1, parisDrag)
+    const speed = (1 - Math.exp(-parisDrag * s)) / (1 - Math.exp(-parisDrag * parisFall))
+    return { x, y: y + depth * fallDistance(s, 0, 1, parisDrag), bead: 0, drop: s / parisFall, speed }
   }
 
   // Drops land on open street and sidewalk, never on the walkers or their coats.
@@ -1433,9 +1636,35 @@ function createScene(layer, media, id) {
     const y = y0 + (y1 - y0) * seed(i * 9.7 + n * 1.3 + 5)
     // Nearer rings are larger and less foreshortened.
     const near = unit((y - 600) / 380)
-    return { x, y, p: fract(cycle), size: 8 + 15 * near, flat: 0.22 + 0.12 * near }
+    return { x, y, p: fract(cycle), size: 8 + 15 * near, flat: 0.22 + 0.12 * near, period }
   }
   const parisRings = 7
+  // Water drag slows a ring as it spreads, and its height dies away exponentially. Both
+  // are rescaled to end exactly at the full size and at nothing, so a ring that moves to a
+  // new spot at the end of its cycle never pops.
+  const parisSpread = p => (1 - Math.exp(-3.5 * p)) / (1 - Math.exp(-3.5))
+  const parisFade = p => unit(p * 10) * (Math.exp(-2 * p) - Math.exp(-2)) / (1 - Math.exp(-2))
+
+  // Each landing kicks the wet sidewalk. Keep the last three landings of every ring, so a
+  // new landing never cuts the ringing of an older one short.
+  function parisLandings(t) {
+    const list = []
+    for (let i = 0; i < parisRings; i++) {
+      for (let m = 0; m < 3; m++) {
+        const ring = parisRing(i, t - m * parisRing(i, 0).period)
+        // Only landings near the reflections move them.
+        const near = Math.exp(-Math.hypot(ring.x - 500, ring.y - 880) / 160)
+        if (near > 0.01) list.push({ y: ring.y, since: (ring.p + m) * ring.period, near })
+      }
+    }
+    return list
+  }
+  // The kick runs outward from the landing and rings down like a damped spring.
+  function parisKick(y, landings) {
+    let sum = 0
+    for (const { y: y0, since, near } of landings) sum += near * springImpulse(since - Math.abs(y - y0) / 220, 1.6, 0.2)
+    return sum
+  }
 
   // The reflections in the wet sidewalk tremble as the drops land. Only the reflections
   // move: the tiles stop short of the coat and the trousers above them.
@@ -1467,12 +1696,14 @@ function createScene(layer, media, id) {
     }
     const band = Math.max(2, Math.round(H / 520))
     return t => {
+      const landings = parisLandings(t)
       ctx.save()
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       for (let row = 0; row < tile.height; row += band) {
         const y = y0 + (y1 - y0) * row / tile.height
-        // Long, slow ripples run toward the viewer. A slower swell varies their strength.
-        const dx = (0.55 + 0.25 * sin(t * 0.37 + y * 0.01)) * sin(y * 0.16 - t * 1.7) * W / 1000
+        // Long, slow ripples run toward the viewer. A slower swell varies their strength,
+        // and each nearby landing sets the rows trembling in turn.
+        const dx = ((0.35 + 0.15 * sin(t * 0.37 + y * 0.01)) * sin(y * 0.16 - t * 1.7) + 0.3 * parisKick(y, landings)) * W / 1000
         ctx.drawImage(tile, 0, row, tile.width, band, left + dx, top + row, tile.width, band)
       }
       ctx.restore()
@@ -1554,16 +1785,16 @@ function createScene(layer, media, id) {
     ctx.save()
     for (let i = 0; i < parisRings; i++) {
       const { x, y, p, size, flat } = parisRing(i, t)
-      const alpha = unit(p * 10) * (1 - p) ** 1.3
+      const alpha = parisFade(p)
       // The main ring and a fainter one inside it, both spreading and fading.
       for (const [k, strength] of [[1, 0.95], [0.6, 0.5]]) {
-        const r = size * k * (1 - (1 - p) ** 2)
+        const r = size * k * parisSpread(p)
         ctx.globalAlpha = alpha * strength
         ctx.drawImage(ring, x - r, y - r * flat, 2 * r, 2 * r * flat)
       }
     }
     for (let i = 0; i < parisTips.length; i++) {
-      const { x, y, bead: grow, drop } = parisDrip(i, t)
+      const { x, y, bead: grow, drop, speed } = parisDrip(i, t)
       if (drop < 0) {
         // The bead swells and sags a little before it lets go.
         const r = 3 * grow
@@ -1574,7 +1805,7 @@ function createScene(layer, media, id) {
         const fade = 1 - parisSmooth(0.5, 1, drop)
         ctx.globalAlpha = 1 - parisSmooth(0, 0.3, drop)
         ctx.drawImage(bead, x - 3, y - 1.8, 6, 7.5)
-        const length = 5 + 19 * drop
+        const length = 5 + 19 * speed
         ctx.globalAlpha = parisSmooth(0, 0.25, drop) * fade
         ctx.drawImage(streak, x - 1.1, y + 2.5 - length, 2.2, length)
       }
@@ -1616,8 +1847,8 @@ function createScene(layer, media, id) {
       const { x, y, p, size } = parisRing(i, t)
       const col = Math.floor(x / cw)
       const row = Math.floor(y / ch)
-      const reach = size * (1 - (1 - p) ** 2) / cw
-      const alpha = 0.8 * unit(p * 10) * (1 - p) ** 1.3
+      const reach = size * parisSpread(p) / cw
+      const alpha = 0.8 * parisFade(p)
       if (blank(col, row)) mark('o', col, row, alpha * (1 - parisSmooth(0.3, 1.2, reach)))
       for (let d = 1; d <= Math.ceil(reach) + 1; d++) {
         const strength = alpha * Math.exp(-(((d - reach) / 0.7) ** 2))
@@ -1661,21 +1892,34 @@ function createScene(layer, media, id) {
 
   // One flight per cycle: the petal trembles on its twig, lets go, and swings down to the left
   // like a pendulum. Both modes share it, so a mode switch keeps each petal in place.
+  // Air drag per second. A petal is light, so it soon falls and drifts at a steady speed.
+  const plumDrag = 0.6
+  // Peak of (1 - e^-s) · e^(-0.035 s), reached at s = ln(1.035 / 0.035).
+  const plumSwingPeak = (1 - 0.035 / 1.035) * (0.035 / 1.035) ** 0.035
   function plumPetal(i, t) {
     const { delay, speed, depth } = particles[i]
-    const cycle = t / (13 + 6 * speed) + delay
+    const period = 13 + 6 * speed
+    const cycle = t / period + delay
     const p = fract(cycle)
     // The trail samples slightly earlier times, so the cycle can be negative at the start.
     const n = plumTwigs.length
     const [sx, sy] = plumTwigs[((i * 3 + Math.floor(cycle) * 5) % n + n) % n]
     const fall = unit((p - 0.1) / 0.9)
-    const reach = unit(fall * 4)
+    // Seconds since the petal let go. Gravity down and the breeze to the left both work
+    // against drag, rescaled so the petal still ends where it did.
+    const flight = fall * 0.9 * period
+    const travel = fallDistance(flight, 0, 1, plumDrag) / fallDistance(0.9 * period, 0, 1, plumDrag)
+    // The swing builds as the petal leaves the twig and dies away as air damps it. Its
+    // largest swing keeps the old size; it ends near two thirds of that.
+    const reach = (1 - Math.exp(-flight)) * Math.exp(-0.035 * flight) / plumSwingPeak
     const swing = tau * (3.4 + 1.2 * depth) * fall + i * 1.7
+    // A gust at the start of the cycle sets the petal ringing on its twig.
+    const tremble = 0.18 * springImpulse(p * period, 1.1, 0.12)
     return {
-      x: sx - (110 + 120 * depth) * fall + (16 + 10 * depth) * sin(swing) * reach,
+      x: sx - (110 + 120 * depth) * travel + (16 + 10 * depth) * sin(swing) * reach,
       // The petal lifts a little at each end of its swing.
-      y: sy + (240 + 130 * speed) * fall ** 1.15 - 8 * sin(swing) ** 2 * reach,
-      tilt: 0.8 * cos(swing) * reach + 0.14 * sin(t * 7 + i) * (1 - reach),
+      y: sy + (240 + 130 * speed) * travel - 8 * sin(swing) ** 2 * reach,
+      tilt: 0.8 * cos(swing) * reach + tremble * Math.exp(-flight),
       face: 0.3 + 0.7 * Math.abs(cos(swing * 0.5 + i)),
       alpha: unit(p / 0.05) * unit((1 - p) / 0.3) * (0.6 + 0.3 * depth),
       depth,
@@ -1767,6 +2011,18 @@ function createScene(layer, media, id) {
   }
   let plumPetalSprite
 
+  // The air turns each half cycle, from -1 to 1 and back. The mist is a heavy mass that
+  // follows it with critical damping: it gathers speed, slows and turns without a jolt.
+  // Older turns are summed in, so the drift never jumps when a new half cycle starts.
+  function plumDrift(t, half) {
+    const s = t / half
+    const n = Math.floor(s)
+    const wind = k => (k % 2 + 2) % 2 ? 1 : -1
+    let x = wind(n - 4)
+    for (let k = n - 3; k <= n; k++) x += (wind(k) - wind(k - 1)) * springSettle((s - k) * half, 5 / (tau * half), 1)
+    return x
+  }
+
   function plum(t) {
     const sx = layer.width / 1000
     const sy = layer.height / 1000
@@ -1779,7 +2035,7 @@ function createScene(layer, media, id) {
     for (const [x, y, rx, ry, sway, period, strength] of plumMists) {
       const breath = 0.5 - 0.5 * cos(tau * t / period)
       ctx.globalAlpha = (paper ? 2.4 : 1) * strength * (0.25 + 0.75 * breath)
-      ctx.drawImage(patches[1], x - rx + sway * sin(tau * t / (period * 1.7)), y - ry, 2 * rx, 2 * ry)
+      ctx.drawImage(patches[1], x - rx + sway * plumDrift(t, period * 0.85), y - ry, 2 * rx, 2 * ry)
     }
     ctx.globalAlpha = 1
     // Mask only the band the mist can reach. The rest of the layer is still empty.
@@ -1931,8 +2187,16 @@ function createScene(layer, media, id) {
     const period = 30
     const cycle = t / period + 0.85
     const k = Math.floor(cycle)
-    const travel = unit(fract(cycle) / (0.56 + 0.1 * seed(k)))
-    if (travel <= 0 || travel >= 1) return
+    // The band is a mass dragged along by the passing cloud on a critically damped spring:
+    // it gathers speed, crosses steadily and slows to a stop. The cloud's own path takes 70 %
+    // of the swell; the rest lets the band catch up. Rescaled to end exactly at the edge.
+    const length = (0.56 + 0.1 * seed(k)) * period
+    const time = fract(cycle) * period
+    if (time <= 0 || time >= length) return
+    const push = 0.7 * length
+    const frequency = 7 / (tau * (length - push))
+    const follow = s => waveRamp(s, frequency, 1) - waveRamp(s - push, frequency, 1)
+    const travel = follow(time) / follow(length)
     const span = 1000 * (cos(applesTilt) + sin(applesTilt)) + applesBandLength
     const lead = travel * span
     // Work only inside the band; the rest of the layer stays empty.

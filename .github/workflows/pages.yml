@@ -20,6 +20,7 @@ jobs:
       - name: Check scripts and test elapsed time
         run: |
           node --check site/app.js
+          node --check site/physics.js
           node --check site/ball.js
           node --check site/ascii.js
           node --check site/scene.js
