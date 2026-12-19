@@ -472,8 +472,8 @@ function createScene(layer, media, id) {
     patches[4] ??= cypressesCells((r, g, b, x, y, letter, i) => x > 740 && x < 960 && y < 600 && (letter === 124 || letter === 47)
       && [-2, -1, 0, 1, 2].some(d => foliage(i + d)) && { height: (1 - y / 600) ** 1.5 })
     // Each cell flips at its own threshold and the flip is short, so few cells are caught halfway.
-    cypressesMarks(patches[3], '\\', '#f4d98c', cell => 6 * (cypressesGust(cell.x, cell.y, t, 1, fronts) - 0.5 - 0.3 * seed(cell.i + 5)))
-    cypressesMarks(patches[4], '\\', '#79b072', cell => 6 * (1.3 * stir * cell.height - 0.15 - 0.2 * seed(cell.i + 6)))
+    cypressesMarks(patches[3], '\\', '#b18132', cell => 6 * (cypressesGust(cell.x, cell.y, t, 1, fronts) - 0.5 - 0.3 * seed(cell.i + 5)))
+    cypressesMarks(patches[4], '\\', '#4e804f', cell => 6 * (1.3 * stir * cell.height - 0.15 - 0.2 * seed(cell.i + 6)))
   }
 
   function cypresses(t) {
@@ -713,16 +713,16 @@ function createScene(layer, media, id) {
     })
     // Inside each trough some water glyphs lie down as ripples.
     patches[7] ??= cypressesCells((r, g, b, x, y, letter, i) => letter !== 32 && classOf(x, y) === 2 && seed(i + 90) < 0.5 && {})
-    cypressesMarks(patches[7], '-', '#a9c6dc', cell => {
+    cypressesMarks(patches[7], '-', '#47718c', cell => {
       let depth = 0
       for (const [x, y, a] of swell) depth = Math.max(depth, a * Math.exp(-(((cell.x - x) / 90) ** 2) - ((cell.y - y) / 14) ** 2))
       return 6 * (depth - 0.3 - 0.3 * seed(cell.i + 91))
     })
 
-    // Dots of sun replace the faintest glyphs in the shade.
-    patches[6] ??= cypressesCells((r, g, b, x, y, letter, i) => letter === media.cell.shadowGlyph && classOf(x, y) === 0 && seed(i + 77) < 0.7 && {})
+    // Dots of sun replace the densest glyphs in the shade.
+    patches[6] ??= cypressesCells((r, g, b, x, y, letter, i) => media.cell.shadowGlyphs.has(letter) && classOf(x, y) === 0 && seed(i + 77) < 0.7 && {})
     const flecks = sundaySun.map((fleck, i) => sundayFleck(fleck, i, t))
-    cypressesMarks(patches[6], '.', '#e4e48c', cell => {
+    cypressesMarks(patches[6], '.', '#ab881f', cell => {
       let light = 0
       flecks.forEach(([x, y, a], i) => {
         const u = (cell.x - x) / sundaySun[i][2]
@@ -884,7 +884,7 @@ function createScene(layer, media, id) {
     const first = Math.floor(bridgeTop * rows / 1000)
     const list = []
     for (let i = first * columns; i < columns * rows; i++) {
-      if (letters[i] === cell.shadowGlyph) continue
+      if (cell.shadowGlyphs.has(letters[i])) continue
       const x = (i % columns + 0.5) * 1000 / columns
       const y = (Math.floor(i / columns) + 0.5) * 1000 / rows
       const water = bridgeWater(x, y, colors[4 * i], colors[4 * i + 1], colors[4 * i + 2])
@@ -892,7 +892,7 @@ function createScene(layer, media, id) {
       list.push([i, water])
     }
     const crests = cypressesCells((r, g, b, x, y, letter, i) => {
-      if (letter !== cell.shadowGlyph || y < bridgeTop) return
+      if (!cell.shadowGlyphs.has(letter) || y < bridgeTop) return
       const water = bridgeWater(x, y, r, g, b)
       if (water >= 0.05) return { weight: Math.sqrt(water), jitter: 0.3 + 0.35 * seed(i) }
     })
@@ -906,20 +906,18 @@ function createScene(layer, media, id) {
       // Partly open water still mirrors light, so the weight rises fast.
       weight[n] = Math.sqrt(water)
       // Each mark keeps its own green, lifted toward the pale sky the water mirrors.
-      // Glyphs are drawn brighter than their sample, so the lift must clear that.
       color[3 * n] = 0.5 * colors[4 * i] + 118
       color[3 * n + 1] = 0.5 * colors[4 * i + 1] + 132
       color[3 * n + 2] = 0.5 * colors[4 * i + 2] + 122
     })
-    const ground = [1, 3, 5].map(k => parseInt(cell.ground.slice(k, k + 2), 16))
     // Per-frame scratch arrays, allocated once.
     const scratch = { phase: new Float32Array(rows), slope: new Float32Array(rows), bend: new Float32Array(columns), gust: new Float32Array(columns * rows) }
-    return { count, index, weight, crests, color, ground, image: new ImageData(columns, rows), first, ...scratch }
+    return { count, index, weight, crests, color, image: new ImageData(columns, rows), first, ...scratch }
   }
 
   function bridgeAscii(t, breeze) {
     patches[1] ??= bridgeCells()
-    const { count, index, weight, crests, color, ground, image, first, phase, slope, bend, gust } = patches[1]
+    const { count, index, weight, crests, color, image, first, phase, slope, bend, gust } = patches[1]
     const { columns, rows } = media
     const data = image.data
     // Crests bend gently, so they never line up with a whole row of the grid.
@@ -958,18 +956,18 @@ function createScene(layer, media, id) {
       const swell = swellAt(i)
       const g = Math.min(1, gust[i])
       const k = 4 * i
-      // Light takes the lifted green. Shade takes the ground colour.
+      // The troughs deepen the green ink on the warm paper.
       const lit = swell > 0
       const alpha = lit
         ? 0.85 * (0.3 + 0.7 * g) * bridgeSmooth(0.1, 0.9, swell)
         : 0.6 * (0.3 + 0.7 * g) * bridgeSmooth(0.2, 0.9, -swell)
-      data[k] = lit ? color[3 * n] : ground[0]
-      data[k + 1] = lit ? color[3 * n + 1] : ground[1]
-      data[k + 2] = lit ? color[3 * n + 2] : ground[2]
+      data[k] = lit ? color[3 * n] : 9
+      data[k + 1] = lit ? color[3 * n + 1] : 18
+      data[k + 2] = lit ? color[3 * n + 2] : 16
       data[k + 3] = 255 * weight[n] * alpha
     }
     tintGlyphs(image)
-    cypressesMarks(crests, '-', '#c1e2d8', cell =>
+    cypressesMarks(crests, '-', '#548d81', cell =>
       cell.weight * Math.min(1, gust[cell.i]) * bridgeSmooth(cell.jitter, 0.85, swellAt(cell.i)))
   }
 
@@ -1761,7 +1759,7 @@ function createScene(layer, media, id) {
     const paper = !img
     patches[0] ??= plumMask()
     // On the character painting the mist is paper itself, so it thins the ink it crosses.
-    patches[1] ??= plumMistTile(paper ? '#efe9da' : '#ece2cc')
+    patches[1] ??= plumMistTile(paper ? media.cell.ground : '#ece2cc')
 
     // The valley mist thickens and thins in place, drifting a little with the air.
     for (const [x, y, rx, ry, sway, period, strength] of plumMists) {

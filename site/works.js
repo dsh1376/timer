@@ -25,9 +25,8 @@ const works = [
     id: 'wave',
     widths: [1000, 1552, 2560],
     aspect: 2560 / 1721,
-    // Print the character painting as ink on paper. The median tone becomes blank paper,
-    // so paper must cover more than half of the picture.
-    ground: 'paper',
+    // Preserve the unprinted paper or silk above the median brightness.
+    reservePaper: true,
     title: '神奈川冲浪里',
     date: '约 1830–1832',
     artist: '葛饰北斋',
@@ -39,9 +38,8 @@ const works = [
     id: 'paris',
     widths: [1000, 1552],
     aspect: 1552 / 1189,
-    // Print the character painting as ink on paper. The median tone becomes blank paper,
-    // so paper must cover more than half of the picture.
-    ground: 'paper',
+    // Preserve the unprinted paper or silk above the median brightness.
+    reservePaper: true,
     title: '巴黎街道，雨天',
     date: '1877',
     artist: '古斯塔夫·卡耶博特',
@@ -53,9 +51,8 @@ const works = [
     id: 'plum',
     widths: [1000, 1552, 1796],
     aspect: 1796 / 1678,
-    // Print the character painting as ink on paper. The median tone becomes blank paper,
-    // so paper must cover more than half of the picture.
-    ground: 'paper',
+    // Preserve the unprinted paper or silk above the median brightness.
+    reservePaper: true,
     title: '月下赏梅图',
     date: '南宋，13 世纪初',
     artist: '马远',

@@ -1,7 +1,7 @@
 // Tone glyphs must stay inside the OpenMono subset. Contour marks are drawn as strokes.
 const asciiRamp = '.:;!i+=ctvxozanO%8MW#@'
 const asciiContours = '-/|\\'
-const asciiGround = { dark: '#091210', paper: '#efe9da' }
+const asciiGround = '#f6f4eb'
 
 const asciiColumn = 8
 function asciiCellFor(width) {
@@ -75,6 +75,7 @@ async function asciiPainting(work, container) {
   const ratio = 1 / work.aspect
   const unit = n => Math.max(0, Math.min(1, n))
   let lastKey
+  let progress = 1
 
   function draw() {
     const available = Math.max(container.clientWidth, container.clientHeight / ratio)
@@ -100,8 +101,7 @@ async function asciiPainting(work, container) {
     probeCtx.drawImage(sample, 0, 0, columns, rows)
     const colors = probeCtx.getImageData(0, 0, columns, rows).data
 
-    // Light counts from the darkest 1% to the brightest 1%. On paper works, ink counts
-    // from the median tone, the paper or silk itself, down to the darkest 1%.
+    // Measure ink from the light ground of the original down to its darkest 1%.
     const light = new Uint8Array(count)
     const histogram = new Uint32Array(256)
     for (let i = 0; i < count; i++) {
@@ -113,13 +113,13 @@ async function asciiPainting(work, container) {
       for (let seen = histogram[0]; seen < share * count && value < 255; seen += histogram[++value]);
       return value
     }
-    const paper = work.ground === 'paper'
+    const reservePaper = work.reservePaper
     const low = level(0.01)
-    const high = paper ? level(0.5) : level(0.99)
+    const high = level(reservePaper ? 0.5 : 0.99)
     const flat = new Float32Array(count)
     for (let i = 0; i < count; i++) {
       const t = (light[i] - low) / Math.max(high - low, 1)
-      flat[i] = unit(paper ? 1 - t : t)
+      flat[i] = unit(1 - t)
     }
 
     // Compress the broad light and amplify brushwork, so bright skies and dark trees both keep texture.
@@ -142,8 +142,8 @@ async function asciiPainting(work, container) {
       spread(Math.max(2, Math.round(radius * w / h)), columns, columns, rows)
     }
     const tone = new Float32Array(count)
-    // Dark grounds lift the shadows, so dark trees and water get denser glyphs.
-    const lift = paper ? 1 : 0.78
+    // Keep fine strokes in the highlights of full-colour paintings.
+    const lift = reservePaper ? 1 : 0.85
     for (let i = 0; i < count; i++) tone[i] = unit(0.97 * base[i] + 1.2 * (flat[i] - base[i])) ** lift
 
     // Trace the strongest edges of a softened tone map with - / | \ marks.
@@ -178,12 +178,12 @@ async function asciiPainting(work, container) {
     const edgeFloor = Math.max(edgeLevel / 255, 0.2)
 
     const { atlas, slot, ramp } = asciiAtlas(cell)
-    // On dark grounds every cell keeps a glyph, so dark trees and water stay legible.
-    const shadow = paper ? 0.15 : 0
-    const floor = paper ? 0 : 0.22
-    // The animation layer can replace the faintest glyphs with ripples or dots of light.
-    const shadowGlyph = paper ? 32 : ramp.charCodeAt(Math.round(floor * (ramp.length - 1)))
+    const threshold = reservePaper ? 0.15 : 0
+    const floor = reservePaper ? 0 : 0.18
+    // Keep shadow effects visible even when a small grid has few solid marks.
+    const shadowGlyphs = new Set([...ramp.slice(-3)].map(char => char.charCodeAt(0)))
     const letters = new Uint8Array(count)
+    const delay = new Float32Array(count)
     const tint = new ImageData(columns, rows)
     // Each mark names the edge direction and the two neighbours across it.
     const across = { '-': [0, 1], '/': [1, 1], '|': [1, 0], '\\': [1, -1] }
@@ -197,25 +197,27 @@ async function asciiPainting(work, container) {
       const col = i % columns
       const row = (i - col) / columns
       // Keep only the ridge of each edge, so contours stay one glyph wide.
-      if (edges[i] >= edgeFloor && soft[i] > shadow / 2
+      if (edges[i] >= edgeFloor && soft[i] > threshold / 2
         && edges[i] >= strength(col + dx, row + dy) && edges[i] > strength(col - dx, row - dy)) {
         glyph = mark
         amount = Math.max(amount, soft[i], 0.45)
-      } else if (amount >= shadow) {
-        const t = ((amount - shadow) / (1 - shadow)) ** 1.35
+      } else if (amount >= threshold) {
+        const t = ((amount - threshold) / (1 - threshold)) ** 1.35
         glyph = ramp[Math.round((floor + (1 - floor) * t) * (ramp.length - 1))]
+        // Contours surface first, then dark strokes, then highlights.
+        delay[i] = 0.07 + 0.38 * (1 - amount)
       }
       letters[i] = glyph.charCodeAt(0)
 
-      // Keep each cell's hue. Its value follows the amount of light or ink.
+      // Keep the hue and darken the ink where the original is darker.
       const r = colors[4 * i]
       const g = colors[4 * i + 1]
       const b = colors[4 * i + 2]
       const gray = (r + g + b) / 3
       // Normalize after saturation so bright strokes retain their colour.
-      const saturation = paper ? 1.35 : 1.1
+      const saturation = reservePaper ? 1.35 : 1.5
       const top = Math.max(24, gray + (Math.max(r, g, b) - gray) * saturation)
-      const value = 255 * (paper ? 0.6 - 0.34 * amount : 0.25 + 0.64 * amount) / top
+      const value = 255 * (reservePaper ? 0.6 - 0.34 * amount : 0.68 - 0.46 * amount) / top
       tint.data[4 * i] = (gray + (r - gray) * saturation) * value
       tint.data[4 * i + 1] = (gray + (g - gray) * saturation) * value
       tint.data[4 * i + 2] = (gray + (b - gray) * saturation) * value
@@ -224,7 +226,7 @@ async function asciiPainting(work, container) {
     const palette = document.createElement('canvas')
     palette.width = columns
     palette.height = rows
-    palette.getContext('2d').putImageData(tint, 0, 0)
+    const paletteCtx = palette.getContext('2d')
 
     canvas.width = width
     canvas.height = height
@@ -243,21 +245,37 @@ async function asciiPainting(work, container) {
       inkCtx.drawImage(atlas, slot.get(String.fromCharCode(letters[i])) * w, 0, w, h, x, y, w, h)
     }
 
-    // Colour the glyphs from the cell palette, then lay them on a solid ground.
-    ctx.drawImage(ink, 0, 0)
-    ctx.globalCompositeOperation = 'source-in'
-    ctx.imageSmoothingEnabled = false
-    ctx.drawImage(palette, 0, 0, canvas.width, canvas.height)
-    ctx.imageSmoothingEnabled = true
-    const ground = paper ? asciiGround.paper : asciiGround.dark
-    ctx.globalCompositeOperation = 'destination-over'
-    ctx.fillStyle = ground
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.globalCompositeOperation = 'source-over'
+    // Only the cell alpha changes during a switch. The paper follows the ink.
+    const smooth = t => t * t * (3 - 2 * t)
+    let drawn
+    function surface(next) {
+      if (next === drawn) return
+      drawn = progress = next
+      if (progress === 0) {
+        ctx.clearRect(0, 0, width, height)
+        return
+      }
+      for (let i = 0; i < count; i++) {
+        tint.data[4 * i + 3] = 255 * smooth(unit((progress - delay[i]) / 0.38))
+      }
+      paletteCtx.putImageData(tint, 0, 0)
+      ctx.globalCompositeOperation = 'copy'
+      ctx.drawImage(ink, 0, 0)
+      ctx.globalCompositeOperation = 'source-in'
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(palette, 0, 0, width, height)
+      ctx.globalCompositeOperation = 'destination-over'
+      ctx.globalAlpha = smooth(unit((progress - 0.26) / 0.74))
+      ctx.fillStyle = asciiGround
+      ctx.fillRect(0, 0, width, height)
+      ctx.globalAlpha = 1
+      ctx.globalCompositeOperation = 'source-over'
+    }
+    surface(progress)
 
     Object.assign(canvas, {
-      columns, rows, colors, letters, ink, tint: tint.data, version: canvas.version + 1,
-      cell: { ...cell, width: dx, height: dy, ground, paper, shadowGlyph },
+      columns, rows, colors, letters, ink, tint: tint.data, surface, version: canvas.version + 1,
+      cell: { ...cell, width: dx, height: dy, ground: asciiGround, shadowGlyphs },
     })
   }
 

@@ -116,6 +116,7 @@ function mount(media, id, start) {
   layer.className = 'scene'
   layer.setAttribute('aria-hidden', 'true')
   layer.hidden = reduced.matches
+  if (media.cell) frame.style.backgroundColor = 'transparent'
   frame.dataset.work = id
   frame.start = start
   frame.append(media, layer)
@@ -144,7 +145,10 @@ function mount(media, id, start) {
 function reveal(media, asText, switching, id) {
   // While a mode switch runs, the frame on screen is its target, or its origin when reversed.
   const previous = wipe ? (wipe.playbackRate > 0 ? wipe.to : wipe.from) : artwork.lastElementChild
-  wipe?.cancel()
+  if (wipe) {
+    wipe.cancel()
+    previous.firstElementChild.surface?.(1)
+  }
   wipe = null
   for (const old of [...artwork.children]) {
     if (old !== previous) old.remove()
@@ -159,20 +163,34 @@ function reveal(media, asText, switching, id) {
   previous.setAttribute('aria-hidden', 'true')
   let animation
   if (switching && sameWork) {
-    // Fade the glyphs in place so a reversal keeps both paintings aligned.
+    // Keep the original under the ink in both directions. The motion layer
+    // fades in after the first strokes and supplies the reversible timeline.
     const glyphs = asText ? next : previous
     if (!asText) artwork.insertBefore(next, previous)
-    animation = glyphs.animate({ opacity: [0, 1] }, {
-      duration: 450, easing: 'ease-in-out', fill: 'both', direction: asText ? 'normal' : 'reverse',
+    const canvas = glyphs.firstElementChild
+    canvas.surface(asText ? 0 : 1)
+    animation = glyphs.lastElementChild.animate([
+      { opacity: 0 }, { opacity: 0, offset: 0.42 }, { opacity: 1 },
+    ], {
+      duration: 1050, fill: 'both', direction: asText ? 'normal' : 'reverse',
     })
     Object.assign(animation, { from: previous, to: next })
     wipe = animation
+    // A manual switch also runs when the slideshow is paused.
+    function surface() {
+      if (wipe !== animation) return
+      const { progress } = animation.effect.getComputedTiming()
+      if (progress !== null) canvas.surface(progress)
+      requestAnimationFrame(surface)
+    }
+    requestAnimationFrame(surface)
   } else {
     animation = next.animate({ opacity: [0, 1] }, { duration: 760, easing: 'ease-in-out' })
   }
   animation.onfinish = () => {
     if (!next.isConnected || !previous.isConnected) return
     const [shown, hidden] = animation.playbackRate < 0 ? [previous, next] : [next, previous]
+    if (wipe === animation) shown.firstElementChild.surface?.(1)
     hidden.remove()
     shown.removeAttribute('aria-hidden')
     animation.cancel()
