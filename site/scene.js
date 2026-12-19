@@ -17,6 +17,9 @@ function createScene(layer, media, id) {
   let pointer, lastMotion
   let patches, lastSource
   function resize() {
+    // A srcset swap clears naturalWidth for a moment. Wait for the load event rather
+    // than laying out a zero-size layer.
+    if (img && (!img.naturalWidth || !img.naturalHeight)) return false
     const ratio = img ? img.naturalHeight / img.naturalWidth : media.height / media.width
     const width = Math.max(layer.parentElement.clientWidth, layer.parentElement.clientHeight / ratio)
     // Match the screen, up to the width of the chosen image file (named <id>-<width>.avif)
@@ -72,7 +75,7 @@ function createScene(layer, media, id) {
         let p = scattered.get(i)
         if (!p) {
           const rgb = tint.subarray(4 * i, 4 * i + 3)
-          p = { col, row, char: String.fromCharCode(letters[i]), color: 'rgb(' + rgb.join(',') + ')', dx: 0, dy: 0 }
+          p = { col, row, char: String.fromCharCode(letters[i]), color: 'rgb(' + rgb.join(',') + ')', bg: cell.groundAt(i), dx: 0, dy: 0 }
           scattered.set(i, p)
         }
         const fraction = distance / radius
@@ -97,11 +100,10 @@ function createScene(layer, media, id) {
       pointer.rippling = true
       scatter(now, true)
     }
-    const { width: w, height: h, font, size, ground } = media.cell
+    const { width: w, height: h, font, size } = media.cell
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.font = font
-    ctx.fillStyle = ground
     const push = 1 - Math.exp(-dt / 36)
     const settle = 1 - Math.exp(-dt / 95)
     // Clear the old positions together so one cell cannot erase a neighbour in flight.
@@ -123,6 +125,7 @@ function createScene(layer, media, id) {
       }
       const x = Math.round(p.col * w)
       const y = Math.round(p.row * h)
+      ctx.fillStyle = p.bg
       ctx.fillRect(x, y, Math.round((p.col + 1) * w) - x, Math.round((p.row + 1) * h) - y)
     }
     // Centre odd-width strokes on pixels.
@@ -208,9 +211,9 @@ function createScene(layer, media, id) {
     return list
   }
 
-  // Replace glyphs by a mark at the given strength. The ground colour covers the old glyph.
+  // Replace glyphs by a mark at the given strength. The cell bed covers the old glyph.
   function cypressesMarks(list, char, color, amount) {
-    const { width: w, height: h, size, ground } = media.cell
+    const { width: w, height: h, size, groundAt } = media.cell
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.font = size + 'px OpenMono, monospace'
@@ -218,7 +221,7 @@ function createScene(layer, media, id) {
       const a = amount(cell)
       if (a < 0.02) continue
       ctx.globalAlpha = Math.min(1, a)
-      ctx.fillStyle = ground
+      ctx.fillStyle = groundAt(cell.i)
       ctx.fillRect(cell.left, cell.top, w, h)
       ctx.fillStyle = ctx.strokeStyle = color
       asciiGlyph(ctx, char, cell.left + w / 2, cell.top + h / 2, size)
@@ -976,7 +979,7 @@ function createScene(layer, media, id) {
       const swell = swellAt(i)
       const g = Math.min(1, gust[i])
       const k = 4 * i
-      // The troughs deepen the green ink on the warm paper.
+      // The troughs deepen the green ink.
       const lit = swell > 0
       const alpha = lit
         ? 0.85 * (0.3 + 0.7 * g) * bridgeSmooth(0.1, 0.9, swell)
@@ -1606,11 +1609,11 @@ function createScene(layer, media, id) {
       ctx.globalAlpha = Math.min(1, alpha)
       asciiGlyph(ctx, char, (col + 0.5) * pw, (row + 0.5) * ph, size)
     }
-    // Cover the printed glyph with paper before drawing a drop in its place.
+    // Cover the printed glyph with its cell bed before drawing a drop in its place.
     const take = (col, row, alpha) => {
       if (alpha < 0.02 || !inside(col, row) || blank(col, row)) return
       ctx.globalAlpha = Math.min(1, alpha)
-      ctx.fillStyle = cell.ground
+      ctx.fillStyle = cell.groundAt(row * columns + col)
       ctx.fillRect(col * pw, row * ph, pw, ph)
       ctx.fillStyle = ink
     }
@@ -1778,7 +1781,7 @@ function createScene(layer, media, id) {
     const sy = layer.height / 1000
     const paper = !img
     patches[0] ??= plumMask()
-    // On the character painting the mist is paper itself, so it thins the ink it crosses.
+    // On the character painting the mist uses the light cell beds, so it thins the ink it crosses.
     patches[1] ??= plumMistTile(paper ? media.cell.ground : '#ece2cc')
 
     // The valley mist thickens and thins in place, drifting a little with the air.
@@ -1817,7 +1820,7 @@ function createScene(layer, media, id) {
       const inkW = patches[2].width / columns
       const inkH = patches[2].height / rows
       ctx.fillStyle = ctx.strokeStyle = '#a2675b'
-      // A petal hops from cell to cell. On blank paper it is a mark of its own; over the
+      // A petal hops from cell to cell. On a blank cell it is a mark of its own; over the
       // branch it tints the glyph it passes. The cells it left fade, so the flight reads as a path.
       for (let i = 0; i < particles.length; i++) {
         const seen = new Set()

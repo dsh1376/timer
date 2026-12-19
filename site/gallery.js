@@ -11,6 +11,7 @@ let current = 0
 let ascii = render.getAttribute('aria-checked') === 'true'
 let pending
 let advanceTimer, preloadTimer, upcoming
+let sampleUpcoming
 let playing = true
 let wipe
 let frameId, previousTime
@@ -30,8 +31,21 @@ function schedule() {
   if (!playing || document.hidden || pending) return
   advanceTimer = setTimeout(() => turn(1, true), interval)
   const connection = navigator.connection
-  if (ascii || connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType)) return
+  if (connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType)) return
   const work = works[(current + 1) % works.length]
+  if (ascii) {
+    // The next character painting needs its colour sample. Fetch and decode it while
+    // the current slide is still on screen.
+    if (sampleUpcoming === work) return
+    preloadTimer = setTimeout(() => {
+      sampleUpcoming = work
+      asciiSample(work).catch(error => {
+        if (sampleUpcoming === work) sampleUpcoming = null
+        console.warn('预载字符画采样失败，展示时重试', work.title, error)
+      })
+    }, 800)
+    return
+  }
   if (upcoming?.work === work) return
   preloadTimer = setTimeout(() => {
     const preload = { work }
@@ -51,12 +65,7 @@ async function originalPainting(work, request, priority = 'high') {
   const img = new Image()
   img.fetchPriority = priority
   const base = work.id === 'cypresses' ? './cypresses' : `./art/${work.id}`
-  picture.redraw = () => {
-    const width = Math.max(artwork.clientWidth, artwork.clientHeight * work.aspect)
-    const sizes = `${Math.ceil(width)}px`
-    if (source.sizes !== sizes) source.sizes = sizes
-  }
-  picture.redraw()
+  source.sizes = artSizes(work.aspect)
   source.type = 'image/avif'
   source.srcset = work.widths.map(w => `${base}-${w}.avif ${w}w`).join(', ')
   picture.append(source, img)
@@ -142,7 +151,7 @@ function mount(media, id, start) {
     if (scene.resize() && !reduced.matches) frame.paint()
   }
   frame.resize = () => {
-    media.redraw()
+    media.redraw?.()
     refresh()
   }
   media.querySelector('img')?.addEventListener('load', refresh)
@@ -323,7 +332,7 @@ const preview = new Image()
 preview.id = 'preview'
 preview.alt = ''
 preview.dataset.work = works[0].id
-preview.src = 'data:image/webp;base64,' + samples[works[0].id]
+preview.src = 'data:image/webp;base64,' + previews[works[0].id]
 painting.prepend(preview)
 describe(works[0])
 updatePlayback()

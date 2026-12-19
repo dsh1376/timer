@@ -62,10 +62,28 @@ function asciiAtlas(cell) {
   }
 }
 
+// One decoded sample per painting. The next slide prefetches its sample while the
+// current one is on screen, so a turn only pays for the glyph grid.
+const asciiSamples = new Map()
+function asciiSample(work) {
+  let pending = asciiSamples.get(work.id)
+  if (!pending) {
+    pending = (async () => {
+      const image = new Image()
+      image.src = samples[work.id] ? 'data:image/webp;base64,' + samples[work.id] : `./art/${work.id}-sample.webp`
+      await image.decode()
+      return image
+    })()
+    asciiSamples.set(work.id, pending)
+    pending.catch(() => {
+      if (asciiSamples.get(work.id) === pending) asciiSamples.delete(work.id)
+    })
+  }
+  return pending
+}
+
 async function asciiPainting(work, container) {
-  const sample = new Image()
-  sample.src = samples[work.id] ? 'data:image/webp;base64,' + samples[work.id] : `./art/${work.id}-sample.webp`
-  await sample.decode()
+  const sample = await asciiSample(work)
 
   const canvas = document.createElement('canvas')
   canvas.setAttribute('role', 'img')
@@ -185,6 +203,8 @@ async function asciiPainting(work, container) {
     const letters = new Uint8Array(count)
     const delay = new Float32Array(count)
     const tint = new ImageData(columns, rows)
+    // Every cell carries the colour of the canvas in its bed. The glyph adds the shape.
+    const bed = new ImageData(columns, rows)
     // Each mark names the edge direction and the two neighbours across it.
     const across = { '-': [0, 1], '/': [1, 1], '|': [1, 0], '\\': [1, -1] }
     const strength = (col, row) => col < 0 || row < 0 || col >= columns || row >= rows ? 0 : edges[row * columns + col]
@@ -215,18 +235,30 @@ async function asciiPainting(work, container) {
       const b = colors[4 * i + 2]
       const gray = (r + g + b) / 3
       // Normalize after saturation so bright strokes retain their colour.
-      const saturation = reservePaper ? 1.35 : 1.5
+      const saturation = 1.45
       const top = Math.max(24, gray + (Math.max(r, g, b) - gray) * saturation)
-      const value = 255 * (reservePaper ? 0.6 - 0.34 * amount : 0.68 - 0.46 * amount) / top
-      tint.data[4 * i] = (gray + (r - gray) * saturation) * value
-      tint.data[4 * i + 1] = (gray + (g - gray) * saturation) * value
-      tint.data[4 * i + 2] = (gray + (b - gray) * saturation) * value
+      const channel = (value, level) => (gray + (value - gray) * saturation) * level * 255 / top
+      // The cell bed follows the painted light, so the colour stays true to the canvas.
+      // The glyph is a deeper shade of the same hue and gives the cell its texture.
+      const bedLevel = Math.min(1, 0.06 + 1.12 * light[i] / 255)
+      const inkLevel = Math.max(0.02, 0.56 * bedLevel)
+      tint.data[4 * i] = channel(r, inkLevel)
+      tint.data[4 * i + 1] = channel(g, inkLevel)
+      tint.data[4 * i + 2] = channel(b, inkLevel)
       tint.data[4 * i + 3] = 255
+      bed.data[4 * i] = channel(r, bedLevel)
+      bed.data[4 * i + 1] = channel(g, bedLevel)
+      bed.data[4 * i + 2] = channel(b, bedLevel)
+      bed.data[4 * i + 3] = 255
     }
     const palette = document.createElement('canvas')
     palette.width = columns
     palette.height = rows
     const paletteCtx = palette.getContext('2d')
+    const bedPalette = document.createElement('canvas')
+    bedPalette.width = columns
+    bedPalette.height = rows
+    const bedCtx = bedPalette.getContext('2d')
 
     canvas.width = width
     canvas.height = height
@@ -245,7 +277,7 @@ async function asciiPainting(work, container) {
       inkCtx.drawImage(atlas, slot.get(String.fromCharCode(letters[i])) * w, 0, w, h, x, y, w, h)
     }
 
-    // Only the cell alpha changes during a switch. The paper follows the ink.
+    // Only the cell alpha changes during a switch. The colour field follows the ink.
     const smooth = t => t * t * (3 - 2 * t)
     let drawn
     function surface(next) {
@@ -265,17 +297,36 @@ async function asciiPainting(work, container) {
       ctx.imageSmoothingEnabled = false
       ctx.drawImage(palette, 0, 0, width, height)
       ctx.globalCompositeOperation = 'destination-over'
-      ctx.globalAlpha = smooth(unit((progress - 0.26) / 0.74))
-      ctx.fillStyle = asciiGround
-      ctx.fillRect(0, 0, width, height)
-      ctx.globalAlpha = 1
+      ctx.imageSmoothingEnabled = false
+      // The colour of the painting rises behind the glyphs as the original recedes.
+      const ground = smooth(unit((progress - 0.26) / 0.74))
+      for (let i = 0; i < count; i++) bed.data[4 * i + 3] = 255 * ground
+      bedCtx.putImageData(bed, 0, 0)
+      ctx.drawImage(bedPalette, 0, 0, width, height)
       ctx.globalCompositeOperation = 'source-over'
     }
     surface(progress)
 
+    // The animation layer puts a glyph back on its own cell bed when it moves.
+    const bedColors = new Array(count)
+    const groundAt = i => bedColors[i] ??= `rgb(${bed.data[4 * i]},${bed.data[4 * i + 1]},${bed.data[4 * i + 2]})`
+    // Mist thins the ink with the colour of the light bed it crosses rather than with paper.
+    const mist = [0, 0, 0, 0]
+    for (let i = 0; i < count; i++) {
+      if (light[i] < 98) continue
+      mist[0] += bed.data[4 * i]
+      mist[1] += bed.data[4 * i + 1]
+      mist[2] += bed.data[4 * i + 2]
+      mist[3]++
+    }
+    const hex = value => Math.round(value).toString(16).padStart(2, '0')
+    const ground = mist[3]
+      ? '#' + hex(mist[0] / mist[3]) + hex(mist[1] / mist[3]) + hex(mist[2] / mist[3])
+      : asciiGround
+
     Object.assign(canvas, {
       columns, rows, colors, letters, ink, tint: tint.data, surface, version: canvas.version + 1,
-      cell: { ...cell, width: dx, height: dy, ground: asciiGround, shadowGlyphs },
+      cell: { ...cell, width: dx, height: dy, ground, groundAt, shadowGlyphs },
     })
   }
 

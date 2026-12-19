@@ -1,7 +1,10 @@
 import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { works } from './site/works.js'
-import { samples } from './site/samples.js'
+import worksModule from './site/works.js'
+import samplesModule from './site/samples.js'
+
+const { works, artSizes } = worksModule
+const { samples, previews } = samplesModule
 
 const output = process.argv[2]
 if (!output) throw new Error('Usage: node build.mjs <output-directory>')
@@ -17,22 +20,30 @@ function inline(source, marker, content) {
   return source.replace(marker, () => content)
 }
 
-const styles = `<link rel="preload" href="./openmono.ttf" as="font" type="font/ttf" crossorigin>
+// Fetch the opening painting while the page is still parsing. The size expression is
+// shared with gallery.js, so the slideshow reuses this file instead of fetching again.
+const cover = works[0]
+const coverBase = cover.id === 'cypresses' ? `./${cover.id}` : `./art/${cover.id}`
+const coverImage = `<link rel="preload" as="image" type="image/avif" fetchpriority="high"
+    imagesrcset="${cover.widths.map(w => `${coverBase}-${w}.avif ${w}w`).join(', ')}"
+    imagesizes="${artSizes(cover.aspect)}">`
+const styles = `${coverImage}
+  <link rel="preload" href="./openmono.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="./clear-han-cover.ttf" as="font" type="font/ttf" crossorigin>
   <style>\n${read('style.css')}</style>`
 let html = inline(read('index.html'), '<link rel="stylesheet" href="./style.css">', styles)
 const scripts = [...html.matchAll(/<script defer src="\.\/([\w-]+\.js)"><\/script>/g)]
 if (!scripts.length) throw new Error('Missing scripts in site/index.html')
-// The cover doubles as the first ASCII sample. Fetch the others only in ASCII mode.
-const cover = works[0].id
+// The cover preview is tiny and inline. Character samples (including the cover's)
+// stay as separate files and load only when ASCII mode needs them.
 const code = scripts.map(([, name]) => name === 'samples.js'
-  ? `const samples = ${JSON.stringify({ [cover]: samples[cover] })}`
+  ? `const previews = ${JSON.stringify({ [cover.id]: previews[cover.id] })}\nconst samples = {}`
   : read(name)).join('\n</script>\n<script>\n')
 for (const [tag] of scripts) html = inline(html, tag, '')
 html = inline(html, '</body>', `<script>\n${code}</script>\n</body>`)
 
 mkdirSync(join(output, 'art'), { recursive: true })
-for (const { id } of works.slice(1)) {
+for (const { id } of works) {
   writeFileSync(join(output, 'art', `${id}-sample.webp`), Buffer.from(samples[id], 'base64'))
 }
 writeFileSync(join(output, 'index.html'), html)

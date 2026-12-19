@@ -1,7 +1,7 @@
 const works = [
   {
     id: 'cypresses',
-    widths: [800, 1200, 1552, 2000, 2400, 2880],
+    widths: [800, 1200, 1552, 1850, 2000, 2400, 2880],
     aspect: 2880 / 2242,
     title: '麦田与柏树',
     date: '1889',
@@ -12,7 +12,7 @@ const works = [
   },
   {
     id: 'bridge',
-    widths: [1000, 1552, 2560],
+    widths: [1000, 1552, 1850, 2560],
     aspect: 2560 / 2064,
     title: '日本桥',
     date: '1899',
@@ -23,7 +23,7 @@ const works = [
   },
   {
     id: 'wave',
-    widths: [1000, 1552, 2560],
+    widths: [1000, 1552, 1850, 2560],
     aspect: 2560 / 1721,
     // Preserve the unprinted paper or silk above the median brightness.
     reservePaper: true,
@@ -62,7 +62,7 @@ const works = [
   },
   {
     id: 'apples',
-    widths: [1000, 1552, 2560],
+    widths: [1000, 1552, 1850, 2560],
     aspect: 2560 / 2049,
     title: '一篮苹果',
     date: '约 1893',
@@ -73,7 +73,7 @@ const works = [
   },
   {
     id: 'sunday',
-    widths: [1000, 1552, 2560],
+    widths: [1000, 1552, 1850, 2560],
     aspect: 2560 / 1720,
     title: '大碗岛的星期天下午',
     date: '1884–1886',
@@ -84,7 +84,7 @@ const works = [
   },
   {
     id: 'moon',
-    widths: [1000, 1552, 2560],
+    widths: [1000, 1552, 1850, 2560],
     aspect: 2560 / 2040,
     title: '两人观月',
     date: '约 1825–1830',
@@ -95,4 +95,14 @@ const works = [
   },
 ]
 
-if (typeof module !== 'undefined') module.exports = { works }
+// The painting fills its frame. The head preload and the <picture> read the same
+// expression, so the browser starts one file and the slideshow keeps it.
+function artSizes(aspect) {
+  const tall = (aspect * 100).toFixed(2)
+  return `(orientation: portrait) and (max-height: 700px) max(100vw, ${(aspect * 39).toFixed(2)}dvh), `
+    + `(orientation: portrait) max(100vw, ${(aspect * 45).toFixed(2)}dvh), `
+    + `(orientation: landscape) and (max-width: 880px) max(calc(100vw - max(296px, 43vw)), ${tall}dvh), `
+    + `max(58vw, ${tall}dvh)`
+}
+
+if (typeof module !== 'undefined') module.exports = { works, artSizes }
