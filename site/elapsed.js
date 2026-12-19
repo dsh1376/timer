@@ -8,4 +8,14 @@ function elapsed(start, now) {
   ].map(value => String(value).padStart(2, '0'))
 }
 
-if (typeof module !== 'undefined') module.exports = { elapsed }
+function beijingDate(now) {
+  // Read UTC fields after shifting to the timer's UTC+08:00 calendar day.
+  const date = new Date(now + 8 * 3600 * 1000)
+  const weekday = '日一二三四五六'[date.getUTCDay()]
+  return {
+    dateTime: date.toISOString().slice(0, 10),
+    label: `${date.getUTCFullYear()} 年 ${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日　星期${weekday}`,
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = { elapsed, beijingDate }

@@ -1,4 +1,5 @@
-const start = Date.parse(document.querySelector('time').dateTime)
+const start = Date.parse(document.querySelector('#start').dateTime)
+const today = document.querySelector('#today')
 const digits = document.querySelectorAll('.clock span')
 let timeout
 
@@ -7,6 +8,11 @@ function tick() {
   if (document.hidden) return
 
   const now = Date.now()
+  const { dateTime, label } = beijingDate(now)
+  if (today.dateTime !== dateTime) {
+    today.dateTime = dateTime
+    today.textContent = label
+  }
   const values = elapsed(start, now)
   digits.forEach((digit, index) => {
     if (digit.textContent === values[index]) return

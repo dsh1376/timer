@@ -2,7 +2,7 @@
 
 [打开计时](https://dsh1376.github.io/timer/) · [查看部署记录](https://github.com/dsh1376/timer/actions/workflows/pages.yml)
 
-从北京时间 2026 年 11 月 7 日零点开始，按天、时、分、秒累计。每满 24 小时计一天，跨年不清零。重新打开页面或从后台返回时，页面根据设备时钟重新计算。
+首行按北京时间显示今天的日期和星期，零点自动更新。计时从北京时间 2026 年 11 月 7 日零点开始，按天、时、分、秒累计。每满 24 小时计一天，跨年不清零。重新打开页面或从后台返回时，页面根据设备时钟重新计算。
 
 ## 看画
 
@@ -29,7 +29,7 @@
 
 ## 本地使用与部署
 
-直接打开 [site/index.html](site/index.html) 即可使用。修改起点时，同步更新页面中的 `time` 元素和[计时测试](test/elapsed.test.mjs)。
+直接打开 [site/index.html](site/index.html) 即可使用。修改起点时，同步更新页面中的 `time#start` 元素和[计时测试](test/elapsed.test.mjs)。
 
 在项目根目录运行以下命令，测试计时并生成可部署的静态文件。
 

@@ -97,15 +97,18 @@ main {
   padding-bottom: var(--space);
 }
 
-h1, .remainder {
-  font-size: clamp(15px, min(4.4cqw, 8cqh), 30px);
-  color: var(--secondary);
+#today {
+  margin-bottom: min(2cqh, 4cqw);
+  font-size: clamp(15px, min(5.4cqw, 8cqh), 34px);
+  line-height: 1.4;
 }
 
 h1 {
-  margin: 0 0 min(4cqh, 5cqw);
+  margin: min(4cqh, 5cqw) 0 0;
+  font-size: clamp(13px, min(3.9cqw, 6.5cqh), 24px);
   font-weight: 400;
-  line-height: 1.5;
+  line-height: 1.4;
+  color: var(--secondary);
   text-wrap: balance;
 }
 
@@ -126,19 +129,21 @@ h1 {
 .days[data-length="5"] { --day-width: 30cqw; }
 
 .days span {
-  font-size: min(var(--day-width), 54cqh);
+  font-size: min(var(--day-width), 51cqh, 66cqh - 40px);
   letter-spacing: -0.065em;
   margin-left: -0.055em;
 }
 
 .remainder {
-  margin-top: min(4cqh, 5cqw);
+  margin-top: min(2cqh, 4cqw);
   gap: 7cqw;
+  font-size: clamp(14px, min(4.4cqw, 8cqh), 30px);
+  color: var(--secondary);
 }
 
 .remainder div { gap: 1.8cqw; }
 .remainder span {
-  font-size: min(13cqw, 18cqh);
+  font-size: min(13cqw, 16cqh);
   letter-spacing: -0.04em;
   color: var(--ink);
 }
@@ -151,7 +156,7 @@ h1 {
     gap: 5cqw;
   }
   .days { font-size: min(6cqw, 16cqh); }
-  .days span { font-size: min(var(--day-width) * 0.46, 74cqh); }
+  .days span { font-size: min(var(--day-width) * 0.46, 66cqh, 90cqh - 40px); }
   .remainder { margin: 0; gap: 3cqw; font-size: clamp(15px, 3cqw, 20px); }
   .remainder div { gap: 0.8cqw; }
   .remainder span { font-size: min(8.5cqw, 27cqh); }
