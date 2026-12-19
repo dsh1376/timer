@@ -122,7 +122,7 @@ function createScene(layer, media, id) {
         if (distance >= radius) continue
         if (!p) {
           const rgb = tint.subarray(4 * i, 4 * i + 3)
-          p = { col, row, char: String.fromCharCode(letters[i]), color: 'rgb(' + rgb.join(',') + ')', x: { x: 0, v: 0 }, y: { x: 0, v: 0 } }
+          p = { col, row, color: 'rgb(' + rgb.join(',') + ')', x: { x: 0, v: 0 }, y: { x: 0, v: 0 } }
           scattered.set(i, p)
         }
         const kick = scatterDrag * span * boost * (1 - distance / radius) ** 2
@@ -141,12 +141,11 @@ function createScene(layer, media, id) {
       pointer.done = true
       scatter()
     }
-    const { width: w, height: h, font, size } = media.cell
+    const { width: w, height: h } = media.cell
     const radius = 7 * w
     const reach = 4 * w
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.font = font
     ctx.fillStyle = asciiGround
     // Clear the old positions together so one cell cannot erase a neighbour in flight.
     for (const [i, p] of scattered) {
@@ -189,14 +188,12 @@ function createScene(layer, media, id) {
       const y = Math.round(p.row * h)
       ctx.fillRect(x, y, Math.round((p.col + 1) * w) - x, Math.round((p.row + 1) * h) - y)
     }
-    // Centre odd-width strokes on pixels.
-    const half = Math.round(size * 0.09) % 2 / 2
     for (const p of scattered.values()) {
       if (!p.moving) continue
-      ctx.fillStyle = ctx.strokeStyle = p.color
-      const x = Math.round((p.col + 0.5) * w + p.x.x)
-      const y = Math.round((p.row + 0.5) * h + p.y.x)
-      asciiGlyph(ctx, p.char, p.char === '|' ? x + half : x, p.char === '-' ? y + half : y, size)
+      ctx.fillStyle = p.color
+      const x = Math.round(p.col * w + p.x.x)
+      const y = Math.round(p.row * h + p.y.x)
+      ctx.fillRect(x, y, Math.round((p.col + 1) * w + p.x.x) - x, Math.round((p.row + 1) * h + p.y.x) - y)
     }
     ctx.restore()
   }
@@ -277,14 +274,13 @@ function createScene(layer, media, id) {
     const { width: w, height: h, size } = media.cell
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.font = size + 'px OpenMono, monospace'
     for (const cell of list) {
       const a = amount(cell)
       if (a < 0.02) continue
       ctx.globalAlpha = Math.min(1, a)
       ctx.fillStyle = asciiGround
       ctx.fillRect(cell.left, cell.top, w, h)
-      ctx.fillStyle = ctx.strokeStyle = color
+      ctx.fillStyle = color
       asciiGlyph(ctx, char, cell.left + w / 2, cell.top + h / 2, size)
     }
     ctx.restore()
@@ -983,7 +979,7 @@ function createScene(layer, media, id) {
     wc.drawImage(probe, mw - 1, 0, 1, mh, pad + mw, 0, pad, mh)
     tc.globalCompositeOperation = 'destination-in'
     tc.drawImage(wide, margin - pad * scale, 0, wide.width * scale, height)
-    // The breeze and its wake, drawn with the same stir the ASCII mode computes per cell.
+    // The breeze and its wake, drawn with the same stir the pixel mode computes per cell.
     const blob = document.createElement('canvas')
     blob.width = Math.round(32 * (2 + bridgeTail))
     blob.height = 64
@@ -1051,7 +1047,7 @@ function createScene(layer, media, id) {
     ctx.globalAlpha = 1
   }
 
-  // ASCII: light runs down the reflection glyphs with each wavelet. In a breeze, - marks the crests.
+  // Pixel mode: light runs down the reflection cells with each wavelet. In a breeze, - marks the crests.
   function bridgeCells() {
     const { columns, rows, colors, letters, cell } = media
     const first = Math.floor(bridgeTop * rows / 1000)
@@ -1398,7 +1394,7 @@ function createScene(layer, media, id) {
     ctx.globalAlpha = 1
   }
 
-  // ASCII: the same veils and halo light up the sky glyphs they cross. Nothing else changes.
+  // Pixel mode: the same veils and halo light up the sky cells they cross. Nothing else changes.
   function moonCells() {
     const { columns, rows, colors, letters } = media
     const first = Math.floor(moonTop * rows / 1000)
@@ -1882,18 +1878,17 @@ function createScene(layer, media, id) {
     }
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.font = `${size}px OpenMono, monospace`
-    ctx.fillStyle = ctx.strokeStyle = ink
+    ctx.fillStyle = ink
     for (let i = 0; i < parisRings; i++) {
       const { x, y, p, size } = parisRing(i, t)
       const col = Math.floor(x / cw)
       const row = Math.floor(y / ch)
       const reach = size * parisSpread(p) / cw
       const alpha = 0.8 * parisFade(p)
-      if (blank(col, row)) mark('o', col, row, alpha * (1 - parisSmooth(0.3, 1.2, reach)))
+      if (inside(col, row)) mark('o', col, row, alpha * (1 - parisSmooth(0.3, 1.2, reach)))
       for (let d = 1; d <= Math.ceil(reach) + 1; d++) {
         const strength = alpha * Math.exp(-(((d - reach) / 0.7) ** 2))
-        for (const side of [-1, 1]) if (blank(col + side * d, row)) mark('-', col + side * d, row, strength)
+        for (const side of [-1, 1]) if (inside(col + side * d, row)) mark('-', col + side * d, row, strength)
       }
     }
     for (let i = 0; i < parisTips.length; i++) {
@@ -2102,7 +2097,6 @@ function createScene(layer, media, id) {
       const w = layer.width / columns
       const h = layer.height / rows
       const size = cell.size * layer.width / (columns * cell.width)
-      ctx.font = `${size}px OpenMono, monospace`
       // The branch glyphs, re-inked in petal colour, for petals that cross them.
       patches[2] ??= (() => {
         const ink = media.ink
@@ -2114,7 +2108,7 @@ function createScene(layer, media, id) {
       })()
       const inkW = patches[2].width / columns
       const inkH = patches[2].height / rows
-      ctx.fillStyle = ctx.strokeStyle = '#a2675b'
+      ctx.fillStyle = '#a2675b'
       // A petal hops from cell to cell. On a blank cell it is a mark of its own; over the
       // branch it tints the glyph it passes. The cells it left fade, so the flight reads as a path.
       for (let i = 0; i < particles.length; i++) {

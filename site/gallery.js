@@ -112,6 +112,12 @@ async function takeOriginal(work, request) {
   return originalPainting(work, request)
 }
 
+// A scheme change repaints the pixel paintings on the new paper.
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  asciiReadGround()
+  for (const frame of artwork.children) frame.resize()
+})
+
 new ResizeObserver(() => {
   for (const frame of artwork.children) frame.resize()
 }).observe(artwork)
@@ -173,7 +179,6 @@ function mount(media, id, start) {
     refresh()
   }
   media.querySelector('img')?.addEventListener('load', refresh)
-  media.addEventListener('redraw', refresh)
   frame.resize()
   if (artwork.childElementCount === 1) playScene()
   return frame

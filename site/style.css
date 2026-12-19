@@ -20,10 +20,18 @@
 
 :root {
   font-family: OpenMono, "Clear Han Cover", "Clear Han Serif", "Songti SC", monospace;
-  background: #f6f4eb;
-  --ink: #161616;
-  --secondary: #595959;
-  color: var(--ink);
+  color-scheme: light dark;
+  --page: #f5f5f3;
+  --surface: #fcfcfb;
+  --card: #ffffff;
+  --title: #20201e;
+  --text: #373634;
+  --muted: #6b6863;
+  --accent: #000000;
+  --ripple: #26619c;
+  --rule: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--page);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
@@ -41,13 +49,25 @@ body {
   position: relative;
   grid-column: 2;
   overflow: hidden;
-  background: var(--ink);
+  background: var(--surface);
 }
 
 #preview, #artwork, #artwork > * { position: absolute; inset: 0; }
-#artwork > * { background: var(--ink); }
+#artwork > * { background: var(--surface); }
 .scene { position: absolute; inset: 0; pointer-events: none; }
 .scene[hidden] { display: none; }
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0a;
+    --surface: #151515;
+    --card: #1a1a19;
+    --title: #f5f5f3;
+    --text: #dedcd6;
+    --muted: #a4a19b;
+    --accent: #ffffff;
+  }
+}
 
 .painting img, .painting canvas {
   width: 100%;
@@ -110,7 +130,7 @@ h1 {
   font-size: clamp(13px, min(3.9cqw, 6.5cqh), 24px);
   font-weight: 400;
   line-height: 1.4;
-  color: var(--secondary);
+  color: var(--muted);
   text-wrap: balance;
 }
 
@@ -123,6 +143,7 @@ h1 {
 .days {
   --day-width: 68cqw;
   font-size: min(10cqw, 15cqh);
+  color: var(--title);
   gap: 0.35em;
 }
 
@@ -140,14 +161,14 @@ h1 {
   margin-top: min(2cqh, 4cqw);
   gap: 7cqw;
   font-size: clamp(14px, min(4.4cqw, 8cqh), 30px);
-  color: var(--secondary);
+  color: var(--muted);
 }
 
 .remainder div { gap: 1.8cqw; }
 .remainder span {
   font-size: min(13cqw, 16cqh);
   letter-spacing: -0.04em;
-  color: var(--ink);
+  color: var(--title);
 }
 
 @container (min-width: 440px) and (min-aspect-ratio: 2/1) {
@@ -166,7 +187,7 @@ h1 {
 
 footer {
   container-type: inline-size;
-  border-top: 1px solid rgb(0 0 0 / 16%);
+  border-top: 1px solid var(--rule);
   padding-top: var(--space);
 }
 
@@ -187,14 +208,14 @@ footer {
   gap: 0.35em;
   font-size: clamp(19px, min(5.6cqw, 3.5dvh), 32px);
   line-height: 1.25;
-  color: inherit;
+  color: var(--title);
   text-decoration: none;
 }
 
 #caption svg { width: 0.7em; height: 0.7em; }
 #position {
   font-size: clamp(13px, 3cqw, 18px);
-  color: var(--secondary);
+  color: var(--muted);
   white-space: pre;
 }
 
@@ -202,7 +223,7 @@ footer {
 #caption .byline {
   font-size: clamp(14px, 3.5cqw, 20px);
   line-height: 1.5;
-  color: var(--secondary);
+  color: var(--muted);
 }
 #caption .history {
   margin-top: 0.6em;
@@ -227,8 +248,8 @@ nav { margin-right: auto; }
   padding: 4px 8px;
   width: max-content;
   max-width: 90%;
-  background: var(--ink);
-  color: white;
+  background: var(--accent);
+  color: var(--page);
   font-size: 13px;
 }
 
@@ -268,7 +289,7 @@ button {
   padding: 0 3px;
   border-radius: 24px;
   font-size: clamp(13px, 3.5cqw, 15px);
-  color: var(--secondary);
+  color: var(--muted);
 }
 
 #render::before, .thumb {
@@ -280,13 +301,14 @@ button {
 #render::before {
   content: "";
   inset: 4px 0;
-  background: rgb(0 0 0 / 7%);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
 
 .thumb {
   inset: 7px auto 7px 3px;
   width: calc(50% - 3px);
-  background: var(--ink);
+  background: var(--accent);
 }
 
 #render [data-mode] {
@@ -296,7 +318,7 @@ button {
 }
 
 #render[aria-checked="false"] [data-mode="original"],
-#render[aria-checked="true"] [data-mode="ascii"] { color: white; }
+#render[aria-checked="true"] [data-mode="ascii"] { color: var(--page); }
 #render[aria-checked="true"] .thumb { transform: translateX(100%); }
 
 :fullscreen .expand, :root:not(:fullscreen) .shrink,
@@ -305,13 +327,14 @@ button {
 }
 
 button:focus-visible, a:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 @media (hover: hover) {
-  button:not(#render):hover { background: rgb(0 0 0 / 7%); }
-  #render:hover { color: var(--ink); }
+  button:not(#render):hover { background: var(--card); color: var(--ripple); }
+  #render:hover { color: var(--ripple); }
+  #caption a:hover { color: var(--ripple); }
   #caption a:hover .title { text-decoration: underline; text-underline-offset: 0.18em; }
 }
 
