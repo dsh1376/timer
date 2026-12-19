@@ -34,16 +34,18 @@ function schedule() {
   const work = works[(current + 1) % works.length]
   if (upcoming?.work === work) return
   preloadTimer = setTimeout(() => {
-    const ready = originalPainting(work, 'low').catch(error => {
-      if (upcoming?.work === work) upcoming = null
+    const preload = { work }
+    upcoming = preload
+    preload.ready = originalPainting(work, preload, 'low').catch(error => {
+      if (upcoming !== preload) return null
+      upcoming = null
       console.warn('预载画作失败，展示时重试', work.title, error)
       return null
     })
-    upcoming = { work, ready }
   }, 800)
 }
 
-async function originalPainting(work, priority = 'high') {
+async function originalPainting(work, request, priority = 'high') {
   const picture = document.createElement('picture')
   const source = document.createElement('source')
   const img = new Image()
@@ -60,18 +62,27 @@ async function originalPainting(work, priority = 'high') {
   picture.append(source, img)
   img.alt = work.alt
   img.src = `${base}.webp`
-  await img.decode()
+  request.cancel = () => {
+    img.removeAttribute('src')
+    source.removeAttribute('srcset')
+  }
+  try {
+    await img.decode()
+  } finally {
+    request.cancel = null
+  }
   return picture
 }
 
-async function takeOriginal(work) {
-  const cached = upcoming
-  upcoming = null
-  if (cached?.work === work) {
+async function takeOriginal(work, request) {
+  if (upcoming?.work === work) {
+    const cached = upcoming
+    upcoming = null
+    request.cancel = cached.cancel
     const picture = await cached.ready
-    if (picture) return picture
+    if (picture || pending !== request) return picture
   }
-  return originalPainting(work)
+  return originalPainting(work, request)
 }
 
 new ResizeObserver(() => {
@@ -121,6 +132,7 @@ function mount(media, id, start) {
     refresh()
   }
   media.querySelector('img')?.addEventListener('load', refresh)
+  media.addEventListener('redraw', refresh)
   frame.resize()
   if (artwork.childElementCount === 1) playScene()
   return frame
@@ -172,7 +184,11 @@ function reveal(media, switching, id) {
 async function show(index, asText, automatic = false) {
   clearTimeout(advanceTimer)
   clearTimeout(preloadTimer)
-  if (asText) upcoming = null
+  pending?.cancel?.()
+  if (upcoming && (asText || upcoming.work !== works[index])) {
+    upcoming.cancel?.()
+    upcoming = null
+  }
   status.hidden = true
   render.setAttribute('aria-checked', String(asText))
   if (wipe && index === current && asText !== ascii) {
@@ -197,7 +213,7 @@ async function show(index, asText, automatic = false) {
     status.hidden = false
   }, 400)
   try {
-    const next = asText ? await asciiPainting(work, artwork) : await takeOriginal(work)
+    const next = asText ? await asciiPainting(work, artwork) : await takeOriginal(work, request)
     if (pending !== request) return
     reveal(next, asText !== ascii, work.id)
     current = index
@@ -225,7 +241,10 @@ function turn(step, automatic) {
 }
 
 function updatePlayback() {
-  if (pending?.automatic && (!playing || document.hidden)) pending = null
+  if (pending?.automatic && (!playing || document.hidden)) {
+    pending.cancel?.()
+    pending = null
+  }
   const label = playing ? '暂停轮播' : '继续轮播'
   autoplay.classList.toggle('paused', !playing)
   autoplay.title = label
@@ -239,7 +258,8 @@ render.addEventListener('click', event => {
   const mode = event.target.dataset.mode
   const selected = pending?.asText ?? ascii
   const asText = mode ? mode === 'ascii' : !selected
-  if (asText !== selected) show(current, asText)
+  // Keep a page turn that is still loading. Only its display mode changes.
+  if (asText !== selected) show(pending?.index ?? current, asText)
 })
 autoplay.addEventListener('click', () => {
   playing = !playing

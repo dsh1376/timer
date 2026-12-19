@@ -18,7 +18,7 @@ function inline(source, marker, content) {
 }
 
 const styles = `<link rel="preload" href="./openmono.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="preload" href="./clear-han-serif.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="./clear-han-cover.ttf" as="font" type="font/ttf" crossorigin>
   <style>\n${read('style.css')}</style>`
 let html = inline(read('index.html'), '<link rel="stylesheet" href="./style.css">', styles)
 const scripts = [...html.matchAll(/<script defer src="\.\/([\w-]+\.js)"><\/script>/g)]
@@ -27,7 +27,7 @@ if (!scripts.length) throw new Error('Missing scripts in site/index.html')
 const cover = works[0].id
 const code = scripts.map(([, name]) => name === 'samples.js'
   ? `const samples = ${JSON.stringify({ [cover]: samples[cover] })}`
-  : read(name)).join('\n')
+  : read(name)).join('\n</script>\n<script>\n')
 for (const [tag] of scripts) html = inline(html, tag, '')
 html = inline(html, '</body>', `<script>\n${code}</script>\n</body>`)
 
@@ -37,7 +37,7 @@ for (const { id } of works.slice(1)) {
 }
 writeFileSync(join(output, 'index.html'), html)
 for (const name of [
-  'openmono.ttf', 'clear-han-serif.ttf', 'OpenMono-OFL.txt', 'ClearHan-OFL.txt',
+  'openmono.ttf', 'clear-han-cover.ttf', 'clear-han-serif.ttf', 'OpenMono-OFL.txt', 'ClearHan-OFL.txt',
   'ball.svg',
   ...works.flatMap(({ id, widths }) => {
     const base = id === 'cypresses' ? id : `art/${id}`

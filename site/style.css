@@ -6,13 +6,20 @@
 }
 
 @font-face {
+  font-family: "Clear Han Cover";
+  src: url("./clear-han-cover.ttf") format("truetype");
+  font-display: swap;
+}
+
+@font-face {
   font-family: "Clear Han Serif";
   src: url("./clear-han-serif.ttf") format("truetype");
+  unicode-range: U+00B7, U+2013, U+2026, U+3002, U+300A-300B, U+4E00-9FFF, U+FF0C;
   font-display: swap;
 }
 
 :root {
-  font-family: OpenMono, "Clear Han Serif", "Songti SC", monospace;
+  font-family: OpenMono, "Clear Han Cover", "Clear Han Serif", "Songti SC", monospace;
   background: #f6f4eb;
   color: #192c25;
   --accent: #b03316;
