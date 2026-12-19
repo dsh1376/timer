@@ -51,7 +51,7 @@ function createScene(layer, media, id) {
     pointer = null
   }
 
-  function scatter(now, ripple) {
+  function scatter() {
     // Undo object-fit: cover and the painting's focus offset before picking cells.
     const rect = media.getBoundingClientRect()
     const scale = Math.max(rect.width / media.width, rect.height / media.height)
@@ -59,7 +59,7 @@ function createScene(layer, media, id) {
     const { columns, rows, letters, cell, tint } = media
     const x = (pointer.x - rect.left + (media.width * scale - rect.width) * fx / 100) / scale
     const y = (pointer.y - rect.top + (media.height * scale - rect.height) * fy / 100) / scale
-    const radius = (ripple ? 12 : 7) * cell.width
+    const radius = 7 * cell.width
     const left = Math.max(0, Math.floor((x - radius) / cell.width))
     const top = Math.max(0, Math.floor((y - radius) / cell.height))
     const right = Math.min(columns, Math.ceil((x + radius) / cell.width))
@@ -78,13 +78,11 @@ function createScene(layer, media, id) {
           p = { col, row, char: String.fromCharCode(letters[i]), color: 'rgb(' + rgb.join(',') + ')', bg: cell.groundAt(i), dx: 0, dy: 0 }
           scattered.set(i, p)
         }
-        const fraction = distance / radius
-        const travel = cell.width * (ripple ? 0.95 * (1 - fraction ** 2) : 3 * (1 - fraction) ** 2)
+        const travel = 3 * cell.width * (1 - distance / radius) ** 2
         p.tx = distance ? travel * dx / distance : travel
         p.ty = distance ? travel * dy / distance : 0
-        // Stagger the same pulse by distance and reuse the cells until the mouse moves.
-        p.wave = ripple ? pointer : null
-        p.time = ripple ? now + 1150 * fraction : now
+        // Hold the cell open until the mouse moves on or leaves.
+        p.hold = pointer
       }
     }
   }
@@ -93,12 +91,9 @@ function createScene(layer, media, id) {
     const now = performance.now()
     const dt = scattered.size ? now - lastMotion : 16
     lastMotion = now
-    if (pointer && pointer.time === undefined) {
-      pointer.time = now
-      scatter(now, false)
-    } else if (pointer && !pointer.rippling && now - pointer.time >= 250) {
-      pointer.rippling = true
-      scatter(now, true)
+    if (pointer && !pointer.done) {
+      pointer.done = true
+      scatter()
     }
     const { width: w, height: h, font, size } = media.cell
     ctx.save()
@@ -108,19 +103,13 @@ function createScene(layer, media, id) {
     const settle = 1 - Math.exp(-dt / 95)
     // Clear the old positions together so one cell cannot erase a neighbour in flight.
     for (const [i, p] of scattered) {
-      const rippling = p.wave && p.wave === pointer
-      const age = now - p.time
-      let strength = !p.wave && age < 90 ? 1 : 0
-      if (rippling) {
-        const phase = (age % 1550) / 510
-        if (phase > 0 && phase < 1) strength = sin(PI * phase) ** 2
-      }
-      const ease = strength ? push : settle
-      p.dx += (strength * p.tx - p.dx) * ease
-      p.dy += (strength * p.ty - p.dy) * ease
+      const held = p.hold === pointer
+      const ease = held ? push : settle
+      p.dx += ((held ? p.tx : 0) - p.dx) * ease
+      p.dy += ((held ? p.ty : 0) - p.dy) * ease
       p.moving = Math.max(Math.abs(p.dx), Math.abs(p.dy)) >= 0.5
       if (!p.moving) {
-        if (!rippling && !strength) scattered.delete(i)
+        if (!held) scattered.delete(i)
         continue
       }
       const x = Math.round(p.col * w)
