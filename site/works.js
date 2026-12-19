@@ -99,10 +99,11 @@ const works = [
 // expression, so the browser starts one file and the slideshow keeps it.
 function artSizes(aspect) {
   const tall = (aspect * 100).toFixed(2)
-  return `(orientation: portrait) and (max-height: 700px) max(100vw, ${(aspect * 39).toFixed(2)}dvh), `
+  return `(orientation: portrait) and (min-width: 720px) max(100vw, ${(aspect * 56).toFixed(2)}dvh), `
+    + `(orientation: portrait) and (max-height: 700px) max(100vw, ${(aspect * 39).toFixed(2)}dvh), `
     + `(orientation: portrait) max(100vw, ${(aspect * 45).toFixed(2)}dvh), `
-    + `(orientation: landscape) and (max-width: 880px) max(calc(100vw - max(296px, 43vw)), ${tall}dvh), `
-    + `max(58vw, ${tall}dvh)`
+    + `(max-width: 480px) 100vw, `
+    + `max(calc(100vw - max(336px, min(48vw, 400px), 42vw)), ${tall}dvh)`
 }
 
 if (typeof module !== 'undefined') module.exports = { works, artSizes }

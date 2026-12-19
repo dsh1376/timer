@@ -77,6 +77,8 @@ async function originalPainting(work, request, priority = 'high') {
   }
   try {
     await img.decode()
+    // Local files can be displayed, but canvas pixel reads need the embedded sample.
+    if (location.protocol === 'file:' && samples[work.id]) picture.sample = await asciiSample(work)
   } finally {
     request.cancel = null
   }
@@ -188,8 +190,9 @@ function reveal(media, asText, switching, id) {
     if (!asText) artwork.insertBefore(next, previous)
     const canvas = glyphs.firstElementChild
     canvas.surface(asText ? 0 : 1)
+    // The scene erases moving glyphs with paper. Wait until it covers the original.
     animation = glyphs.lastElementChild.animate([
-      { opacity: 0 }, { opacity: 0, offset: 0.42 }, { opacity: 1 },
+      { opacity: 0 }, { opacity: 0, offset: asciiPaperReady }, { opacity: 1 },
     ], {
       duration: 1050, fill: 'both', direction: asText ? 'normal' : 'reverse',
     })

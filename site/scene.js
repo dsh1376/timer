@@ -2,6 +2,7 @@
 function createScene(layer, media, id) {
   const ctx = layer.getContext('2d')
   const img = media.querySelector('img')
+  const sample = media.sample ?? img
   const { sin, cos, PI } = Math
   const tau = 2 * PI
   const unit = n => Math.max(0, Math.min(1, n))
@@ -75,7 +76,7 @@ function createScene(layer, media, id) {
         let p = scattered.get(i)
         if (!p) {
           const rgb = tint.subarray(4 * i, 4 * i + 3)
-          p = { col, row, char: String.fromCharCode(letters[i]), color: 'rgb(' + rgb.join(',') + ')', bg: cell.groundAt(i), dx: 0, dy: 0 }
+          p = { col, row, char: String.fromCharCode(letters[i]), color: 'rgb(' + rgb.join(',') + ')', dx: 0, dy: 0 }
           scattered.set(i, p)
         }
         const travel = 3 * cell.width * (1 - distance / radius) ** 2
@@ -99,6 +100,7 @@ function createScene(layer, media, id) {
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.font = font
+    ctx.fillStyle = asciiGround
     const push = 1 - Math.exp(-dt / 36)
     const settle = 1 - Math.exp(-dt / 95)
     // Clear the old positions together so one cell cannot erase a neighbour in flight.
@@ -114,7 +116,6 @@ function createScene(layer, media, id) {
       }
       const x = Math.round(p.col * w)
       const y = Math.round(p.row * h)
-      ctx.fillStyle = p.bg
       ctx.fillRect(x, y, Math.round((p.col + 1) * w) - x, Math.round((p.row + 1) * h) - y)
     }
     // Centre odd-width strokes on pixels.
@@ -200,9 +201,9 @@ function createScene(layer, media, id) {
     return list
   }
 
-  // Replace glyphs by a mark at the given strength. The cell bed covers the old glyph.
+  // Cover the old glyph with paper before drawing its replacement.
   function cypressesMarks(list, char, color, amount) {
-    const { width: w, height: h, size, groundAt } = media.cell
+    const { width: w, height: h, size } = media.cell
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.font = size + 'px OpenMono, monospace'
@@ -210,7 +211,7 @@ function createScene(layer, media, id) {
       const a = amount(cell)
       if (a < 0.02) continue
       ctx.globalAlpha = Math.min(1, a)
-      ctx.fillStyle = groundAt(cell.i)
+      ctx.fillStyle = asciiGround
       ctx.fillRect(cell.left, cell.top, w, h)
       ctx.fillStyle = ctx.strokeStyle = color
       asciiGlyph(ctx, char, cell.left + w / 2, cell.top + h / 2, size)
@@ -320,7 +321,7 @@ function createScene(layer, media, id) {
     small.width = cols
     small.height = rows
     const s = small.getContext('2d', { willReadFrequently: true })
-    s.drawImage(img, -x0 / 4, 0, 250, rows * 1000 / height)
+    s.drawImage(sample, -x0 / 4, 0, 250, rows * 1000 / height)
     const { data } = s.getImageData(0, 0, cols, rows)
     const shape = new ImageData(cols, rows)
     for (let i = 0; i < cols * rows; i++) {
@@ -658,7 +659,7 @@ function createScene(layer, media, id) {
 
   function sundayOriginal(t) {
     const sx = layer.width / 1000
-    patches[0] ??= sundayMasks(img, img.naturalWidth, img.naturalHeight)
+    patches[0] ??= sundayMasks(sample, img.naturalWidth, img.naturalHeight)
     const [shadeMask, sunMask, waterMask] = patches[0]
 
     // Rows of water slide a little to and fro; the swell travels down the river.
@@ -800,7 +801,8 @@ function createScene(layer, media, id) {
     probe.width = mw
     probe.height = mh
     const pc = probe.getContext('2d', { willReadFrequently: true })
-    pc.drawImage(tile, margin, 0, width, height, 0, 0, mw, mh)
+    if (media.sample) pc.drawImage(sample, 0, -top * mh / height, mw, layer.height * mh / height)
+    else pc.drawImage(tile, margin, 0, width, height, 0, 0, mw, mh)
     const pixels = pc.getImageData(0, 0, mw, mh)
     const gridTop = top * 1000 / layer.height
     for (let i = 0; i < mw * mh; i++) {
@@ -1097,7 +1099,7 @@ function createScene(layer, media, id) {
     sky.width = mw
     sky.height = mh
     const sc = sky.getContext('2d', { willReadFrequently: true })
-    sc.drawImage(img, 0, -top * mh / (bottom - top), mw, layer.height * mh / (bottom - top))
+    sc.drawImage(sample, 0, -top * mh / (bottom - top), mw, layer.height * mh / (bottom - top))
     const pixels = sc.getImageData(0, 0, mw, mh)
     const d = pixels.data
     const lum = new Float32Array(mw * mh)
@@ -1598,11 +1600,11 @@ function createScene(layer, media, id) {
       ctx.globalAlpha = Math.min(1, alpha)
       asciiGlyph(ctx, char, (col + 0.5) * pw, (row + 0.5) * ph, size)
     }
-    // Cover the printed glyph with its cell bed before drawing a drop in its place.
+    // Cover the printed glyph with paper before drawing a drop in its place.
     const take = (col, row, alpha) => {
       if (alpha < 0.02 || !inside(col, row) || blank(col, row)) return
       ctx.globalAlpha = Math.min(1, alpha)
-      ctx.fillStyle = cell.groundAt(row * columns + col)
+      ctx.fillStyle = asciiGround
       ctx.fillRect(col * pw, row * ph, pw, ph)
       ctx.fillStyle = ink
     }
@@ -1689,7 +1691,7 @@ function createScene(layer, media, id) {
       w = probe.width = Math.ceil(layer.width / 2)
       h = probe.height = Math.ceil(layer.height / 2)
       const c = probe.getContext('2d', { willReadFrequently: true })
-      c.drawImage(img, 0, 0, w, h)
+      c.drawImage(sample, 0, 0, w, h)
       data = c.getImageData(0, 0, w, h)
     } else {
       w = media.columns
@@ -1770,8 +1772,8 @@ function createScene(layer, media, id) {
     const sy = layer.height / 1000
     const paper = !img
     patches[0] ??= plumMask()
-    // On the character painting the mist uses the light cell beds, so it thins the ink it crosses.
-    patches[1] ??= plumMistTile(paper ? media.cell.ground : '#ece2cc')
+    // Paper-coloured mist thins the ink it crosses.
+    patches[1] ??= plumMistTile(paper ? asciiGround : '#ece2cc')
 
     // The valley mist thickens and thins in place, drifting a little with the air.
     for (const [x, y, rx, ry, sway, period, strength] of plumMists) {
