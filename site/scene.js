@@ -1,14 +1,30 @@
+// Veil noise depends only on the veil's index, so every moon scene shares the tables.
+const moonVeilTables = []
+
 // Coordinates follow the uncropped painting on a 1000 × 1000 grid.
 function createScene(layer, media, id) {
   const ctx = layer.getContext('2d')
   const img = media.querySelector('img')
-  const sample = media.sample ?? img
+  // Draw from the bitmap gallery.js decoded off the main thread while it matches the
+  // file on screen. A first canvas draw of the <img> itself decodes it again (30–40 ms).
+  let art = img
+  let sample = media.sample ?? img
   const { sin, cos, PI } = Math
   const tau = 2 * PI
   const unit = n => Math.max(0, Math.min(1, n))
   const fract = n => n - Math.floor(n)
   // Stable seeds keep both sides of a mode switch in phase.
   const seed = i => fract(sin(i * 127.1 + 311.7) * 43758.5453)
+  // A context to read mask pixels from source. A software canvas decodes the full-size
+  // painting again (about 70 ms), so the painting is read through a GPU canvas with
+  // high-quality smoothing: a few ms, within a level or two of the software result.
+  // Small sources such as the glyph grid stay on the exact, cheaper software path.
+  function readContext(canvas, source) {
+    if (!img || source !== art) return canvas.getContext('2d', { willReadFrequently: true })
+    const c = canvas.getContext('2d')
+    c.imageSmoothingQuality = 'high'
+    return c
+  }
   const count = { plum: 6 }[id] || 0
   const particles = Array.from({ length: count }, (_, i) => ({
     delay: seed(i), depth: seed(i + 200), speed: seed(i + 600),
@@ -33,6 +49,8 @@ function createScene(layer, media, id) {
     if (pointer) pointer = { x: pointer.x, y: pointer.y, time: pointer.time }
     if (patches && layer.width === pixels && lastSource === source) return false
     lastSource = source
+    art = img && media.bitmap && media.bitmapSource === img.currentSrc ? media.bitmap : img
+    sample = media.sample ?? art
     scattered.clear()
     aim = null
     layer.width = pixels
@@ -350,7 +368,7 @@ function createScene(layer, media, id) {
       const tile = document.createElement('canvas')
       tile.width = tile.height = 2 * R
       const c = tile.getContext('2d')
-      c.drawImage(img, R - x * sx, R - y * sy, layer.width, layer.height)
+      c.drawImage(art, R - x * sx, R - y * sy, layer.width, layer.height)
       const mask = c.createRadialGradient(R, R, 0, R, R, R)
       mask.addColorStop(0.6, 'black')
       mask.addColorStop(1, 'transparent')
@@ -375,7 +393,7 @@ function createScene(layer, media, id) {
       tile.height = height
       const c = tile.getContext('2d')
       c.setTransform(1, 0, lean, 1, 0, 0)
-      c.drawImage(img, 0, -y0, layer.width, layer.height)
+      c.drawImage(art, 0, -y0, layer.width, layer.height)
       c.setTransform(1, 0, 0, 1, 0, 0)
       if (warm) {
         c.globalCompositeOperation = 'screen'
@@ -409,12 +427,14 @@ function createScene(layer, media, id) {
     const small = document.createElement('canvas')
     small.width = cols
     small.height = rows
-    const s = small.getContext('2d', { willReadFrequently: true })
+    const s = readContext(small, sample)
     s.drawImage(sample, -x0 / 4, 0, 250, rows * 1000 / height)
     const { data } = s.getImageData(0, 0, cols, rows)
     const shape = new ImageData(cols, rows)
     for (let i = 0; i < cols * rows; i++) {
-      const [r, g, b] = [data[4 * i], data[4 * i + 1], data[4 * i + 2]]
+      const r = data[4 * i]
+      const g = data[4 * i + 1]
+      const b = data[4 * i + 2]
       if (g > r * 1.05 && g > b * 0.9 && r * 0.213 + g * 0.715 + b * 0.072 < 85) shape.data[4 * i + 3] = 255
     }
     const tree = document.createElement('canvas')
@@ -433,7 +453,7 @@ function createScene(layer, media, id) {
     tile.width = Math.round(width * sx)
     tile.height = Math.round(height * sy)
     const c = tile.getContext('2d')
-    c.drawImage(img, -Math.round(x0 * sx), 0, layer.width, layer.height)
+    c.drawImage(art, -Math.round(x0 * sx), 0, layer.width, layer.height)
     c.globalCompositeOperation = 'destination-in'
     c.imageSmoothingQuality = 'high'
     c.drawImage(halo, 0, 0, tile.width, tile.height)
@@ -617,7 +637,7 @@ function createScene(layer, media, id) {
     const small = document.createElement('canvas')
     small.width = 320
     small.height = Math.round(320 * height / width)
-    const c = small.getContext('2d', { willReadFrequently: true })
+    const c = readContext(small, source)
     c.drawImage(source, 0, 0, small.width, small.height)
     const { data } = c.getImageData(0, 0, small.width, small.height)
     const { width: w, height: h } = small
@@ -625,7 +645,9 @@ function createScene(layer, media, id) {
     for (let i = 0; i < w * h; i++) {
       const x = ((i % w) + 0.5) * 1000 / w
       const y = (Math.floor(i / w) + 0.5) * 1000 / h
-      const [r, g, b] = [data[4 * i] / 255, data[4 * i + 1] / 255, data[4 * i + 2] / 255]
+      const r = data[4 * i] / 255
+      const g = data[4 * i + 1] / 255
+      const b = data[4 * i + 2] / 255
       const light = 0.213 * r + 0.715 * g + 0.072 * b
       const river = (x < 600 && y > 185 && y < 300) || (x < 115 && y > 250 && y < 620)
       // Leave out the sails, which do not ripple.
@@ -639,20 +661,31 @@ function createScene(layer, media, id) {
     // small window instead: holes fill in, and the mask fades out before it reaches a figure.
     const masks = hits.map(() => new ImageData(w, h))
     const kinds = new Int8Array(w * h).fill(-1)
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        hits.forEach((hit, kind) => {
+    // The window count is separable: sum along each row, then down each column. A later
+    // class overwrites an earlier one in kinds, as before.
+    const across = new Uint8Array(w * h)
+    hits.forEach((hit, kind) => {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
           let sum = 0
-          let n = 0
-          for (let v = Math.max(0, y - 2); v <= Math.min(h - 1, y + 2); v++) {
-            for (let u = Math.max(0, x - 2); u <= Math.min(w - 1, x + 2); u++, n++) sum += hit[v * w + u]
-          }
-          const share = unit((sum / n - 0.5) / 0.3)
-          masks[kind].data[4 * (y * w + x) + 3] = 255 * share * share * (3 - 2 * share)
-          if (share > 0.5) kinds[y * w + x] = kind
-        })
+          for (let u = Math.max(0, x - 2); u <= Math.min(w - 1, x + 2); u++) sum += hit[y * w + u]
+          across[y * w + x] = sum
+        }
       }
-    }
+      const alpha = masks[kind].data
+      for (let y = 0; y < h; y++) {
+        const top = Math.max(0, y - 2)
+        const bottom = Math.min(h - 1, y + 2)
+        for (let x = 0; x < w; x++) {
+          let sum = 0
+          for (let v = top; v <= bottom; v++) sum += across[v * w + x]
+          const n = (bottom - top + 1) * (Math.min(w - 1, x + 2) - Math.max(0, x - 2) + 1)
+          const share = unit((sum / n - 0.5) / 0.3)
+          alpha[4 * (y * w + x) + 3] = 255 * share * share * (3 - 2 * share)
+          if (share > 0.5) kinds[y * w + x] = kind
+        }
+      }
+    })
     const canvases = masks.map(mask => {
       const canvas = document.createElement('canvas')
       canvas.width = small.width
@@ -737,7 +770,7 @@ function createScene(layer, media, id) {
     const c = tile.getContext('2d')
     c.drawImage(mask, -left, -top, layer.width, layer.height)
     c.globalCompositeOperation = 'source-in'
-    c.drawImage(img, -left, -top, layer.width, layer.height)
+    c.drawImage(art, -left, -top, layer.width, layer.height)
     return { paint: ctx.createPattern(tile, 'no-repeat'), width: tile.width, height: tile.height, left, top }
   }
 
@@ -914,7 +947,7 @@ function createScene(layer, media, id) {
     tile.height = height
     const tc = tile.getContext('2d')
     tc.imageSmoothingQuality = 'high'
-    tc.drawImage(img, margin, -top, width, layer.height)
+    tc.drawImage(art, margin, -top, width, layer.height)
     // Repeat the edge columns, so a shifted row never shows a gap.
     tc.drawImage(tile, margin, 0, 1, height, 0, 0, margin, height)
     tc.drawImage(tile, margin + width - 1, 0, 1, height, margin + width, 0, margin, height)
@@ -924,7 +957,8 @@ function createScene(layer, media, id) {
     const probe = document.createElement('canvas')
     probe.width = mw
     probe.height = mh
-    const pc = probe.getContext('2d', { willReadFrequently: true })
+    // Without a sample, the probe reads the full-size tile, which comes from the painting.
+    const pc = readContext(probe, media.sample ? sample : art)
     if (media.sample) pc.drawImage(sample, 0, -top * mh / height, mw, layer.height * mh / height)
     else pc.drawImage(tile, margin, 0, width, height, 0, 0, mw, mh)
     const pixels = pc.getImageData(0, 0, mw, mh)
@@ -1164,7 +1198,7 @@ function createScene(layer, media, id) {
   // Each veil is a soft, arced patch of value noise, stretched along the wind.
   // Both modes read the same table, so a wisp sits in the same place in either mode.
   const moonVeilSize = [128, 32]
-  const moonVeilTable = []
+  const moonVeilTable = moonVeilTables
   function moonVeilShape(i) {
     if (moonVeilTable[i]) return moonVeilTable[i]
     const [w, h] = moonVeilSize
@@ -1263,7 +1297,7 @@ function createScene(layer, media, id) {
     const sky = document.createElement('canvas')
     sky.width = mw
     sky.height = mh
-    const sc = sky.getContext('2d', { willReadFrequently: true })
+    const sc = readContext(sky, sample)
     sc.drawImage(sample, 0, -top * mh / (bottom - top), mw, layer.height * mh / (bottom - top))
     const pixels = sc.getImageData(0, 0, mw, mh)
     const d = pixels.data
@@ -1299,7 +1333,10 @@ function createScene(layer, media, id) {
       const y = gridTop + (Math.floor(i / light.width) + 0.5) * gridHeight / light.height
       const l = moonLight(x, y)
       const [r, g, b] = moonTint(l)
-      map.data.set([r, g, b, 255 * unit(l) * moonClear(x, y)], 4 * i)
+      map.data[4 * i] = r
+      map.data[4 * i + 1] = g
+      map.data[4 * i + 2] = b
+      map.data[4 * i + 3] = 255 * unit(l) * moonClear(x, y)
     }
     lc.putImageData(map, 0, 0)
     // One texture per veil, white with the shared density as alpha.
@@ -1311,7 +1348,8 @@ function createScene(layer, media, id) {
       tex.height = h
       const tc = tex.getContext('2d')
       const data = tc.createImageData(w, h)
-      for (let k = 0; k < w * h; k++) data.data.set([255, 255, 255, 255 * table[k]], 4 * k)
+      data.data.fill(255)
+      for (let k = 0; k < w * h; k++) data.data[4 * k + 3] = 255 * table[k]
       tc.putImageData(data, 0, 0)
       return tex
     })
@@ -1321,7 +1359,8 @@ function createScene(layer, media, id) {
     const glowData = hc.createImageData(64, 64)
     for (let k = 0; k < 64 * 64; k++) {
       const r = Math.hypot((k % 64 + 0.5) / 32 - 1, (Math.floor(k / 64) + 0.5) / 32 - 1)
-      glowData.data.set([255, 255, 255, 255 * Math.exp(-4 * r * r) * unit(1 - r)], 4 * k)
+      glowData.data[4 * k] = glowData.data[4 * k + 1] = glowData.data[4 * k + 2] = 255
+      glowData.data[4 * k + 3] = 255 * Math.exp(-4 * r * r) * unit(1 - r)
     }
     hc.putImageData(glowData, 0, 0)
     // Half resolution is enough for soft mist.
@@ -1494,7 +1533,7 @@ function createScene(layer, media, id) {
     tile.height = H
     const c = tile.getContext('2d')
     c.imageSmoothingQuality = 'high'
-    c.drawImage(img, 0, 0, W, H)
+    c.drawImage(art, 0, 0, W, H)
     // All strips sample the same texture, transformed with the strip.
     const texture = ctx.createPattern(tile, 'no-repeat')
     const step = Math.max(2, Math.round(W / 380))
@@ -1508,10 +1547,12 @@ function createScene(layer, media, id) {
       const live = []
       for (let k = 0; k <= knots; k++) {
         const gy = Math.min(1000, k * knotY)
-        fields.forEach((field, f) => {
-          const d = field(gx, gy)
-          data.set([d.x * W / 1000, d.y * H / 1000, d.lag], k * 6 + f * 3)
-        })
+        for (let f = 0; f < fields.length; f++) {
+          const d = fields[f](gx, gy)
+          data[k * 6 + f * 3] = d.x * W / 1000
+          data[k * 6 + f * 3 + 1] = d.y * H / 1000
+          data[k * 6 + f * 3 + 2] = d.lag
+        }
         live[k] = Math.abs(data[k * 6]) + Math.abs(data[k * 6 + 1]) + Math.abs(data[k * 6 + 3]) + Math.abs(data[k * 6 + 4]) > 0.04
       }
       const segments = []
@@ -1677,7 +1718,7 @@ function createScene(layer, media, id) {
     tile.width = Math.round(W * (x1 - x0) / 1000)
     tile.height = Math.round(H * (y1 - y0) / 1000)
     const c = tile.getContext('2d')
-    c.drawImage(img, -left, -top, W, H)
+    c.drawImage(art, -left, -top, W, H)
     // Feather the sides, and the top where the reflection starts, so shifted rows blend in.
     c.globalCompositeOperation = 'destination-in'
     const across = c.createLinearGradient(0, 0, tile.width, 0)
@@ -1930,11 +1971,11 @@ function createScene(layer, media, id) {
   function plumMask() {
     let w, h, data
     if (img) {
-      // Read from a throwaway canvas. A canvas made for reading stays in memory and is slow to draw.
+      // Read from a throwaway canvas, so the mask canvas below stays quick to draw.
       const probe = document.createElement('canvas')
       w = probe.width = Math.ceil(layer.width / 2)
       h = probe.height = Math.ceil(layer.height / 2)
-      const c = probe.getContext('2d', { willReadFrequently: true })
+      const c = readContext(probe, sample)
       c.drawImage(sample, 0, 0, w, h)
       data = c.getImageData(0, 0, w, h)
     } else {
@@ -1949,13 +1990,20 @@ function createScene(layer, media, id) {
       const s = unit((light - 98) / 30)
       open[i] = s * s * (3 - 2 * s)
     }
-    // Widen the protection by one sample, so thin twigs are not washed out.
+    // Widen the protection by one sample, so thin twigs are not washed out. The 3 × 3
+    // minimum is separable: take it along each row, then down each column.
+    const across = new Float32Array(w * h)
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         let low = 1
-        for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) {
-          for (let k = Math.max(0, x - 1); k <= Math.min(w - 1, x + 1); k++) low = Math.min(low, open[j * w + k])
-        }
+        for (let k = Math.max(0, x - 1); k <= Math.min(w - 1, x + 1); k++) low = Math.min(low, open[y * w + k])
+        across[y * w + x] = low
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let low = 1
+        for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) low = Math.min(low, across[j * w + x])
         const i = 4 * (y * w + x)
         d[i] = d[i + 1] = d[i + 2] = 0
         d[i + 3] = 255 * low
@@ -2134,11 +2182,11 @@ function createScene(layer, media, id) {
     const c = tile.getContext('2d')
     if (img) {
       c.imageSmoothingQuality = 'high'
-      c.drawImage(img, 0, 0, tile.width, tile.height)
+      c.drawImage(art, 0, 0, tile.width, tile.height)
       // Overlaying the painting on itself deepens the darks and lifts the lights.
       c.globalCompositeOperation = 'overlay'
       c.globalAlpha = 0.5
-      c.drawImage(img, 0, 0, tile.width, tile.height)
+      c.drawImage(art, 0, 0, tile.width, tile.height)
       // Afternoon light is warm.
       c.globalCompositeOperation = 'soft-light'
       c.globalAlpha = 0.38
@@ -2192,7 +2240,8 @@ function createScene(layer, media, id) {
     // of the swell; the rest lets the band catch up. Rescaled to end exactly at the edge.
     const length = (0.56 + 0.1 * seed(k)) * period
     const time = fract(cycle) * period
-    if (time <= 0 || time >= length) return
+    // Report a frame with nothing drawn, so draw() can leave the empty layer alone.
+    if (time <= 0 || time >= length) return false
     const push = 0.7 * length
     const frequency = 7 / (tau * (length - push))
     const follow = s => waveRamp(s, frequency, 1) - waveRamp(s - push, frequency, 1)
@@ -2216,10 +2265,13 @@ function createScene(layer, media, id) {
   }
 
   const paint = { cypresses, bridge, wave, paris, plum, apples, sunday, moon }[id]
+  // A layer that is already empty needs no clear, so the compositor gets no new frame.
+  let blank = false
   function draw(t) {
-    ctx.clearRect(0, 0, 1000, 1000)
-    paint(t)
-    if (pointer || scattered.size) drawScatter()
+    const scatter = pointer || scattered.size
+    if (!blank) ctx.clearRect(0, 0, 1000, 1000)
+    blank = paint(t) === false && !scatter
+    if (scatter) drawScatter()
   }
 
   return { resize, draw, hover, leave }

@@ -35,8 +35,21 @@ function asciiGlyph(c, char, x, y, size) {
   c.restore()
 }
 
-// Rasterize every glyph once in white, then order the ramp by measured ink.
+// Atlases by cell size and font state. Paintings on the same screen share one.
+const asciiAtlases = new Map()
 function asciiAtlas(cell) {
+  const key = [cell.width, cell.height, cell.font, document.fonts.check(cell.font, asciiRamp)].join()
+  let atlas = asciiAtlases.get(key)
+  if (!atlas) {
+    // Keep only the newest few, so resizing a window does not pile them up.
+    if (asciiAtlases.size >= 4) asciiAtlases.delete(asciiAtlases.keys().next().value)
+    asciiAtlases.set(key, atlas = asciiRasterAtlas(cell))
+  }
+  return atlas
+}
+
+// Rasterize every glyph once in white, then order the ramp by measured ink.
+function asciiRasterAtlas(cell) {
   const { width: w, height: h, size, font } = cell
   const chars = asciiRamp + asciiContours
   const atlas = document.createElement('canvas')

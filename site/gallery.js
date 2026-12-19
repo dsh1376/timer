@@ -85,6 +85,14 @@ async function originalPainting(work, request, priority = 'high') {
   }
   try {
     await img.decode()
+    // The motion layer draws this bitmap. It decodes off the main thread, where a first
+    // canvas draw of the <img> would decode the file again and stall a frame.
+    try {
+      picture.bitmap = await createImageBitmap(img)
+      picture.bitmapSource = img.currentSrc
+    } catch (error) {
+      console.warn('位图解码失败，动画层改用原图', work.title, error)
+    }
     // Local files can be displayed, but canvas pixel reads need the embedded sample.
     if (location.protocol === 'file:' && samples[work.id]) picture.sample = await asciiSample(work)
   } finally {
