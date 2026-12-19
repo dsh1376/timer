@@ -175,45 +175,51 @@ button {
 }
 
 [hidden] { display: none; }
+/* Segmented control: two equal segments in a pill, a dark thumb under the selected one. */
 #render {
-  display: flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   align-items: center;
   width: auto;
-  padding: 0;
+  padding: 0 3px;
   font-size: 14px;
   white-space: nowrap;
   color: #657069;
 }
 
-#render [data-mode] { padding: 0 9px; line-height: 44px; }
-#render[aria-checked="false"] [data-mode="original"],
-#render[aria-checked="true"] [data-mode="ascii"] { color: #192c25; }
-
-.track {
-  flex: none;
-  width: 38px;
-  padding: 3px;
-  box-sizing: border-box;
-  border-radius: 12px;
-  background: #778078;
-}
-
-.track::before {
+#render::before {
   content: "";
-  display: block;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fffdf6;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 24%);
+  position: absolute;
+  inset: 6px 0;
+  border-radius: 16px;
+  background: rgb(25 44 37 / 9%);
 }
 
-#render[aria-checked="true"] .track { background: #192c25; }
-#render[aria-checked="true"] .track::before { transform: translateX(100%); }
+#render [data-mode] {
+  position: relative;
+  padding: 0 12px;
+  line-height: 44px;
+  text-align: center;
+}
+#render[aria-checked="false"] [data-mode="original"],
+#render[aria-checked="true"] [data-mode="ascii"] { color: #fffdf6; }
+
+.thumb {
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 13px;
+  background: #192c25;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+
+#render[aria-checked="true"] .thumb { transform: translateX(100%); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .track { transition: background-color 180ms ease; }
-  .track::before { transition: transform 240ms cubic-bezier(.2,0,0,1); }
+  .thumb { transition: transform 240ms cubic-bezier(.2,0,0,1); }
   #render [data-mode] { transition: color 180ms ease; }
 }
 #motion img { display: block; margin: auto; }
@@ -294,16 +300,14 @@ button:active { transform: scale(0.96); }
   nav { font-size: 12px; }
   header button { width: 40px; padding: 10px; }
   #render { font-size: 13px; }
-  #render [data-mode] { padding-inline: 6px; }
+  #render [data-mode] { padding-inline: 9px; }
 }
 
 @container (max-width: 359px) {
   header { margin-inline: -14px; }
   #position { word-spacing: -0.5em; }
   #render { font-size: 12px; }
-  #render [data-mode] { padding-inline: 3px; }
-  .track { width: 32px; padding: 2px; }
-  .track::before { width: 14px; height: 14px; }
+  #render [data-mode] { padding-inline: 6px; }
 }
 
 @container (max-width: 317px) {

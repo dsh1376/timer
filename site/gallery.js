@@ -138,8 +138,16 @@ function mount(media, id, start) {
   return frame
 }
 
-function reveal(media, switching, id) {
-  const previous = wipe?.playbackRate < 0 ? artwork.firstElementChild : artwork.lastElementChild
+// The glyphs surface from inside the painting: out of focus and faint, they settle into place.
+const surfacing = [
+  { opacity: 0, filter: 'blur(14px) brightness(1.5)', transform: 'scale(1.025)' },
+  { opacity: 0.85, filter: 'blur(3px) brightness(1.15)', transform: 'scale(1.006)', offset: 0.55 },
+  { opacity: 1, filter: 'blur(0) brightness(1)', transform: 'scale(1)' },
+]
+
+function reveal(media, asText, switching, id) {
+  // While a mode switch runs, the frame on screen is its target, or its origin when reversed.
+  const previous = wipe ? (wipe.playbackRate > 0 ? wipe.to : wipe.from) : artwork.lastElementChild
   wipe?.cancel()
   wipe = null
   for (const old of [...artwork.children]) {
@@ -155,27 +163,23 @@ function reveal(media, switching, id) {
   previous.setAttribute('aria-hidden', 'true')
   let animation
   if (switching && sameWork) {
-    // Cancelling the animation must also remove its mask before the next slide.
-    const positions = ascii ? ['0% 0%', '100% 0%'] : ['100% 0%', '0% 0%']
-    animation = next.animate(positions.map(maskPosition => ({
-      maskImage: `linear-gradient(to ${ascii ? 'left' : 'right'}, black 44%, transparent 56%)`,
-      maskSize: '232% 100%',
-      maskPosition,
-    })), {
-      duration: 560, easing: 'cubic-bezier(.35,0,.2,1)', fill: 'both',
+    // The character painting always moves: it surfaces over the original, or sinks back into it.
+    // Reversing the animation mid-way swaps the frames back.
+    const glyphs = asText ? next : previous
+    if (!asText) artwork.insertBefore(next, previous)
+    animation = glyphs.animate(surfacing, {
+      duration: 900, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'both', direction: asText ? 'normal' : 'reverse',
     })
+    Object.assign(animation, { from: previous, to: next })
     wipe = animation
   } else {
     animation = next.animate({ opacity: [0, 1] }, { duration: 760, easing: 'ease-in-out' })
   }
   animation.onfinish = () => {
-    if (artwork.lastElementChild !== next) return
-    if (animation.playbackRate < 0) {
-      next.remove()
-      previous.removeAttribute('aria-hidden')
-    } else {
-      previous.remove()
-    }
+    if (!next.isConnected || !previous.isConnected) return
+    const [shown, hidden] = animation.playbackRate < 0 ? [previous, next] : [next, previous]
+    hidden.remove()
+    shown.removeAttribute('aria-hidden')
     animation.cancel()
     wipe = null
   }
@@ -215,7 +219,7 @@ async function show(index, asText, automatic = false) {
   try {
     const next = asText ? await asciiPainting(work, artwork) : await takeOriginal(work, request)
     if (pending !== request) return
-    reveal(next, asText !== ascii, work.id)
+    reveal(next, asText, asText !== ascii, work.id)
     current = index
     ascii = asText
     describe(work)

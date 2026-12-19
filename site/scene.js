@@ -17,7 +17,10 @@ function createScene(layer, media, id) {
   function resize() {
     const ratio = img ? img.naturalHeight / img.naturalWidth : media.height / media.width
     const width = Math.max(layer.parentElement.clientWidth, layer.parentElement.clientHeight / ratio)
-    const pixels = Math.max(1, Math.min(2304, Math.ceil(width * devicePixelRatio)))
+    // Match the screen, up to the width of the chosen image file (named <id>-<width>.avif)
+    // and at most 3840 pixels. Past the source width, upscaling adds no detail.
+    const file = Number(img?.currentSrc.match(/-(\d+)\.avif$/)?.[1])
+    const pixels = Math.max(1, Math.min(3840, file || 3840, Math.ceil(width * devicePixelRatio)))
     const source = img ? img.currentSrc : media.version
     if (patches && layer.width === pixels && lastSource === source) return false
     lastSource = source

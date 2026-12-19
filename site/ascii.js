@@ -3,9 +3,10 @@ const asciiRamp = '.:;!i+=ctvxozanO%8MW#@'
 const asciiContours = '-/|\\'
 const asciiGround = { dark: '#091210', paper: '#efe9da' }
 
-// One column spans about 5.5 CSS pixels. Cells use whole device pixels so glyphs stay sharp.
+// One column spans about 4 CSS pixels. Cells use whole device pixels so glyphs stay sharp.
+const asciiColumn = 4
 function asciiCellFor(scale) {
-  const width = Math.max(6, Math.round(5.5 * scale))
+  const width = Math.max(6, Math.round(asciiColumn * scale))
   const size = Math.round(width * 1.28)
   return { width, height: Math.round(width * 1.72), size, font: `${size}px OpenMono, monospace` }
 }
@@ -82,7 +83,8 @@ async function asciiPainting(work, container) {
     const cell = asciiCellFor(scale)
     const fontReady = document.fonts.check(cell.font, asciiRamp)
     const available = Math.max(container.clientWidth, container.clientHeight / ratio)
-    const columns = Math.max(96, Math.min(360, sample.width, Math.round(available / 5.5)))
+    // The 512-pixel sample gives each column at least one pixel of colour.
+    const columns = Math.max(96, Math.min(512, sample.width, Math.round(available / asciiColumn)))
     const key = [columns, cell.width, fontReady].join()
     if (key === lastKey) return
     lastKey = key
@@ -140,7 +142,9 @@ async function asciiPainting(work, container) {
       spread(Math.max(2, Math.round(radius * w / h)), columns, columns, rows)
     }
     const tone = new Float32Array(count)
-    for (let i = 0; i < count; i++) tone[i] = unit(0.92 * base[i] + 1.35 * (flat[i] - base[i]))
+    // Dark grounds lift the shadows, so dark trees and water get denser glyphs.
+    const lift = paper ? 1 : 0.7
+    for (let i = 0; i < count; i++) tone[i] = unit(0.92 * base[i] + 1.35 * (flat[i] - base[i])) ** lift
 
     // Trace the strongest edges of a softened tone map with - / | \ marks.
     const soft = new Float32Array(count)
@@ -174,7 +178,8 @@ async function asciiPainting(work, container) {
     const edgeFloor = Math.max(edgeLevel / 255, 0.2)
 
     const { atlas, slot, ramp } = asciiAtlas(cell)
-    const shadow = 0.15
+    // On dark grounds even deep shadow keeps a faint glyph, so dark trees and water stay legible.
+    const shadow = paper ? 0.15 : 0.05
     const letters = new Uint8Array(count)
     const tint = new ImageData(columns, rows)
     // Each mark names the edge direction and the two neighbours across it.
@@ -204,7 +209,7 @@ async function asciiPainting(work, container) {
       const b = colors[4 * i + 2]
       const gray = (r + g + b) / 3
       const top = Math.max(r, g, b, 24)
-      const value = 255 * (paper ? 0.6 - 0.34 * amount : 0.46 + 0.64 * amount ** 0.85) / top
+      const value = 255 * (paper ? 0.6 - 0.34 * amount : 0.62 + 0.52 * amount ** 0.8) / top
       const saturation = paper ? 1.35 : 1.45
       tint.data[4 * i] = (gray + (r - gray) * saturation) * value
       tint.data[4 * i + 1] = (gray + (g - gray) * saturation) * value
@@ -252,7 +257,7 @@ async function asciiPainting(work, container) {
     // A faint copy of the painting sits behind the glyphs, so large shapes read at a glance.
     const ground = paper ? asciiGround.paper : asciiGround.dark
     ctx.globalCompositeOperation = 'destination-over'
-    ctx.globalAlpha = paper ? 0.12 : 0.2
+    ctx.globalAlpha = paper ? 0.12 : 0.3
     ctx.drawImage(sample, 0, 0, canvas.width, canvas.height)
     ctx.globalAlpha = 1
     ctx.fillStyle = ground
