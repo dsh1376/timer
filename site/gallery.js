@@ -123,9 +123,19 @@ function mount(media, id, start) {
   artwork.append(frame)
   preview.remove()
   const scene = createScene(layer, media, id)
-  if (media.cell) media.addEventListener('pointermove', event => {
-    if (playing && !reduced.matches && event.pointerType === 'mouse' && !event.buttons) scene.hover(event)
-  })
+  if (media.cell) {
+    const hover = event => {
+      if (event.pointerType !== 'mouse') return
+      if (playing && !reduced.matches && !event.buttons) scene.hover(event)
+      else scene.leave()
+    }
+    media.addEventListener('pointerenter', hover)
+    media.addEventListener('pointermove', hover)
+    media.addEventListener('pointerup', hover)
+    media.addEventListener('pointerleave', scene.leave)
+    media.addEventListener('pointerdown', scene.leave)
+    media.addEventListener('pointercancel', scene.leave)
+  }
   frame.paint = () => scene.draw(clock - start)
   function refresh() {
     if (!frame.isConnected) return

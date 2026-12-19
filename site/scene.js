@@ -24,10 +24,11 @@ function createScene(layer, media, id) {
     const file = Number(img?.currentSrc.match(/-(\d+)\.avif$/)?.[1])
     const pixels = img ? Math.max(1, Math.min(3840, file || 3840, Math.ceil(width * devicePixelRatio))) : media.width
     const source = img ? img.currentSrc : media.version
+    // The visible crop can change even when the canvas resolution stays the same.
+    if (pointer) pointer = { x: pointer.x, y: pointer.y }
     if (patches && layer.width === pixels && lastSource === source) return false
     lastSource = source
     scattered.clear()
-    pointer = null
     layer.width = pixels
     layer.height = Math.round(pixels * ratio)
     ctx.setTransform(layer.width / 1000, 0, 0, layer.height / 1000, 0, 0)
@@ -39,10 +40,15 @@ function createScene(layer, media, id) {
 
   // Sample the most recent mouse position once per frame, even on high-rate mice.
   function hover(event) {
-    pointer = { x: event.clientX, y: event.clientY, time: performance.now() }
+    if (pointer && pointer.x === event.clientX && pointer.y === event.clientY) return
+    pointer = { x: event.clientX, y: event.clientY }
   }
 
-  function scatter(now) {
+  function leave() {
+    pointer = null
+  }
+
+  function scatter(now, ripple) {
     // Undo object-fit: cover and the painting's focus offset before picking cells.
     const rect = media.getBoundingClientRect()
     const scale = Math.max(rect.width / media.width, rect.height / media.height)
@@ -50,7 +56,7 @@ function createScene(layer, media, id) {
     const { columns, rows, letters, cell, tint } = media
     const x = (pointer.x - rect.left + (media.width * scale - rect.width) * fx / 100) / scale
     const y = (pointer.y - rect.top + (media.height * scale - rect.height) * fy / 100) / scale
-    const radius = 7 * cell.width
+    const radius = (ripple ? 12 : 7) * cell.width
     const left = Math.max(0, Math.floor((x - radius) / cell.width))
     const top = Math.max(0, Math.floor((y - radius) / cell.height))
     const right = Math.min(columns, Math.ceil((x + radius) / cell.width))
@@ -69,10 +75,13 @@ function createScene(layer, media, id) {
           p = { col, row, char: String.fromCharCode(letters[i]), color: 'rgb(' + rgb.join(',') + ')', dx: 0, dy: 0 }
           scattered.set(i, p)
         }
-        const travel = 3 * cell.width * (1 - distance / radius) ** 2
+        const fraction = distance / radius
+        const travel = cell.width * (ripple ? 0.95 * (1 - fraction ** 2) : 3 * (1 - fraction) ** 2)
         p.tx = distance ? travel * dx / distance : travel
         p.ty = distance ? travel * dy / distance : 0
-        p.time = now
+        // Stagger the same pulse by distance and reuse the cells until the mouse moves.
+        p.wave = ripple ? pointer : null
+        p.time = ripple ? now + 1150 * fraction : now
       }
     }
   }
@@ -81,8 +90,13 @@ function createScene(layer, media, id) {
     const now = performance.now()
     const dt = scattered.size ? now - lastMotion : 16
     lastMotion = now
-    if (pointer && now - pointer.time < 100) scatter(now)
-    pointer = null
+    if (pointer && pointer.time === undefined) {
+      pointer.time = now
+      scatter(now, false)
+    } else if (pointer && !pointer.rippling && now - pointer.time >= 250) {
+      pointer.rippling = true
+      scatter(now, true)
+    }
     const { width: w, height: h, font, size, ground } = media.cell
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -92,13 +106,19 @@ function createScene(layer, media, id) {
     const settle = 1 - Math.exp(-dt / 95)
     // Clear the old positions together so one cell cannot erase a neighbour in flight.
     for (const [i, p] of scattered) {
-      const outward = now - p.time < 90
-      const ease = outward ? push : settle
-      p.dx += ((outward ? p.tx : 0) - p.dx) * ease
-      p.dy += ((outward ? p.ty : 0) - p.dy) * ease
+      const rippling = p.wave && p.wave === pointer
+      const age = now - p.time
+      let strength = !p.wave && age < 90 ? 1 : 0
+      if (rippling) {
+        const phase = (age % 1550) / 510
+        if (phase > 0 && phase < 1) strength = sin(PI * phase) ** 2
+      }
+      const ease = strength ? push : settle
+      p.dx += (strength * p.tx - p.dx) * ease
+      p.dy += (strength * p.ty - p.dy) * ease
       p.moving = Math.max(Math.abs(p.dx), Math.abs(p.dy)) >= 0.5
       if (!p.moving) {
-        if (!outward) scattered.delete(i)
+        if (!rippling && !strength) scattered.delete(i)
         continue
       }
       const x = Math.round(p.col * w)
@@ -1944,5 +1964,5 @@ function createScene(layer, media, id) {
     if (pointer || scattered.size) drawScatter()
   }
 
-  return { resize, draw, hover }
+  return { resize, draw, hover, leave }
 }
