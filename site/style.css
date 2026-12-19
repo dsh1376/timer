@@ -28,7 +28,6 @@
   --text: #373634;
   --muted: #6b6863;
   --accent: #000000;
-  --ripple: #26619c;
   --rule: color-mix(in srgb, var(--accent) 16%, transparent);
   background: var(--page);
   color: var(--text);
@@ -332,9 +331,8 @@ button:focus-visible, a:focus-visible {
 }
 
 @media (hover: hover) {
-  button:not(#render):hover { background: var(--card); color: var(--ripple); }
-  #render:hover { color: var(--ripple); }
-  #caption a:hover { color: var(--ripple); }
+  button:not(#render):hover { background: var(--card); }
+  #render:hover { color: var(--title); }
   #caption a:hover .title { text-decoration: underline; text-underline-offset: 0.18em; }
 }
 
