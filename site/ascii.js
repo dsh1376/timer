@@ -315,25 +315,31 @@ function asciiMatchGlyphs(shade, { soft, edges, angles, edgeFloor }, { columns, 
   return { letters, amounts, delay }
 }
 
-// Glyph colour per cell into an RGBA buffer: the cell's own hue, more saturated, with
-// its luminance set by the cell's ink. Light cells stay pale so highlights read as
-// paper; dense cells go dark. Alpha is left for the reveal.
+// Glyph colour per cell into an RGBA buffer: the cell's own hue with its HSV
+// saturation pushed toward full (grey stays grey), and its luminance set by the cell's
+// ink. Light cells stay pale so highlights read as paper; dense cells go dark, but a
+// saturated colour keeps full value so deep blues and reds do not turn black. Alpha is
+// left for the reveal.
 function asciiTintCells(data, colors, amounts, reservePaper) {
-  const saturation = reservePaper ? 1.3 : 1.6
+  const boost = reservePaper ? 2.5 : 4
   for (let i = 0; i < amounts.length; i++) {
     const r = colors[4 * i]
     const g = colors[4 * i + 1]
     const b = colors[4 * i + 2]
-    const gray = (r + g + b) / 3
-    const sr = Math.max(0, gray + (r - gray) * saturation)
-    const sg = Math.max(0, gray + (g - gray) * saturation)
-    const sb = Math.max(0, gray + (b - gray) * saturation)
-    const light = (sr * 0.213 + sg * 0.715 + sb * 0.072) / 255
-    const goal = reservePaper ? 0.5 - 0.42 * amounts[i] : 0.62 - 0.56 * amounts[i]
-    const value = Math.min(goal / Math.max(light, 0.01), 235 / Math.max(sr, sg, sb, 1))
-    data[4 * i] = sr * value
-    data[4 * i + 1] = sg * value
-    data[4 * i + 2] = sb * value
+    const top = Math.max(r, g, b, 1)
+    const spread = top - Math.min(r, g, b)
+    const saturation = 1 - (1 - spread / top) ** boost
+    // The colour at full value, 0 to 1 per channel.
+    const pure = c => 1 - (spread > 0 ? saturation * (top - c) / spread : 0)
+    const pr = pure(r)
+    const pg = pure(g)
+    const pb = pure(b)
+    const light = pr * 0.213 + pg * 0.715 + pb * 0.072
+    const goal = reservePaper ? 0.5 - 0.36 * amounts[i] : 0.62 - 0.44 * amounts[i]
+    const value = 235 * Math.min(1, goal / light)
+    data[4 * i] = pr * value
+    data[4 * i + 1] = pg * value
+    data[4 * i + 2] = pb * value
   }
   return data
 }
