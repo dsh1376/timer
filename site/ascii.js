@@ -230,24 +230,21 @@ async function asciiPainting(work, container) {
     canvas.height = height
     const dx = width / columns
     const dy = height / rows
-    // White glyphs on a clear canvas. The animation layer rebuilds it on demand as a mask.
-    const paintInk = () => {
-      const ink = document.createElement('canvas')
-      ink.width = width
-      ink.height = height
-      const inkCtx = ink.getContext('2d')
-      inkCtx.imageSmoothingEnabled = false
-      for (let i = 0; i < count; i++) {
-        if (letters[i] === 32) continue
-        const x = Math.round((i % columns + 0.5) * dx - w / 2)
-        const y = Math.round((Math.floor(i / columns) + 0.5) * dy - h / 2)
-        inkCtx.drawImage(atlas, slot.get(String.fromCharCode(letters[i])) * w, 0, w, h, x, y, w, h)
-      }
-      return ink
+    // Keep the same mask for the animation layer. Each glyph is copied only once.
+    const ink = document.createElement('canvas')
+    ink.width = width
+    ink.height = height
+    const inkCtx = ink.getContext('2d')
+    inkCtx.imageSmoothingEnabled = false
+    for (let i = 0; i < count; i++) {
+      if (letters[i] === 32) continue
+      const x = Math.round((i % columns + 0.5) * dx - w / 2)
+      const y = Math.round((Math.floor(i / columns) + 0.5) * dy - h / 2)
+      inkCtx.drawImage(atlas, slot.get(String.fromCharCode(letters[i])) * w, 0, w, h, x, y, w, h)
     }
 
     // Colour the glyphs from the cell palette, then lay them on a solid ground.
-    ctx.drawImage(paintInk(), 0, 0)
+    ctx.drawImage(ink, 0, 0)
     ctx.globalCompositeOperation = 'source-in'
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(palette, 0, 0, canvas.width, canvas.height)
@@ -259,7 +256,7 @@ async function asciiPainting(work, container) {
     ctx.globalCompositeOperation = 'source-over'
 
     Object.assign(canvas, {
-      columns, rows, colors, letters, ink: paintInk, version: canvas.version + 1,
+      columns, rows, colors, letters, ink, tint: tint.data, version: canvas.version + 1,
       cell: { ...cell, width: dx, height: dy, ground, paper, shadowGlyph },
     })
   }

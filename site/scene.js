@@ -13,7 +13,8 @@ function createScene(layer, media, id) {
     delay: seed(i), depth: seed(i + 200), speed: seed(i + 600),
   }))
 
-  const lifts = new Map()
+  const scattered = new Map()
+  let pointer, lastMotion
   let patches, lastSource
   function resize() {
     const ratio = img ? img.naturalHeight / img.naturalWidth : media.height / media.width
@@ -25,7 +26,8 @@ function createScene(layer, media, id) {
     const source = img ? img.currentSrc : media.version
     if (patches && layer.width === pixels && lastSource === source) return false
     lastSource = source
-    lifts.clear()
+    scattered.clear()
+    pointer = null
     layer.width = pixels
     layer.height = Math.round(pixels * ratio)
     ctx.setTransform(layer.width / 1000, 0, 0, layer.height / 1000, 0, 0)
@@ -35,54 +37,99 @@ function createScene(layer, media, id) {
     return true
   }
 
-  // Undo object-fit: cover and the painting's focus offset before picking cells.
+  // Sample the most recent mouse position once per frame, even on high-rate mice.
   function hover(event) {
+    pointer = { x: event.clientX, y: event.clientY, time: performance.now() }
+  }
+
+  function scatter(now) {
+    // Undo object-fit: cover and the painting's focus offset before picking cells.
     const rect = media.getBoundingClientRect()
     const scale = Math.max(rect.width / media.width, rect.height / media.height)
     const [fx, fy] = getComputedStyle(media).objectPosition.split(' ').map(parseFloat)
-    const { columns, rows, letters, cell } = media
-    const x = (event.clientX - rect.left + (media.width * scale - rect.width) * fx / 100) / scale
-    const y = (event.clientY - rect.top + (media.height * scale - rect.height) * fy / 100) / scale
-    const cx = Math.floor(x / cell.width)
-    const cy = Math.floor(y / cell.height)
-    const now = performance.now()
-    for (let row = Math.max(0, cy - 2); row <= Math.min(rows - 1, cy + 2); row++) {
-      for (let col = Math.max(0, cx - 4); col <= Math.min(columns - 1, cx + 4); col++) {
+    const { columns, rows, letters, cell, tint } = media
+    const x = (pointer.x - rect.left + (media.width * scale - rect.width) * fx / 100) / scale
+    const y = (pointer.y - rect.top + (media.height * scale - rect.height) * fy / 100) / scale
+    const radius = 7 * cell.width
+    const left = Math.max(0, Math.floor((x - radius) / cell.width))
+    const top = Math.max(0, Math.floor((y - radius) / cell.height))
+    const right = Math.min(columns, Math.ceil((x + radius) / cell.width))
+    const bottom = Math.min(rows, Math.ceil((y + radius) / cell.height))
+    for (let row = top; row < bottom; row++) {
+      for (let col = left; col < right; col++) {
         const i = row * columns + col
         if (letters[i] === 32) continue
-        const distance = Math.hypot((col + 0.5) * cell.width - x, (row + 0.5) * cell.height - y)
-        const strength = 1 - distance / (4.5 * cell.width)
-        if (strength <= 0) continue
-        const pulse = lifts.get(i)
-        if (pulse) pulse.strength = Math.max(pulse.strength, strength)
-        else lifts.set(i, { start: now + 70 * (1 - strength), strength })
+        const dx = (col + 0.5) * cell.width - x
+        const dy = (row + 0.5) * cell.height - y
+        const distance = Math.hypot(dx, dy)
+        if (distance >= radius) continue
+        let p = scattered.get(i)
+        if (!p) {
+          const rgb = tint.subarray(4 * i, 4 * i + 3)
+          p = { col, row, char: String.fromCharCode(letters[i]), color: 'rgb(' + rgb.join(',') + ')', dx: 0, dy: 0 }
+          scattered.set(i, p)
+        }
+        const travel = 3 * cell.width * (1 - distance / radius) ** 2
+        p.tx = distance ? travel * dx / distance : travel
+        p.ty = distance ? travel * dy / distance : 0
+        p.time = now
       }
     }
   }
 
-  // Move the original pixels within each cell so the strokes stay sharp.
-  function drawLifts() {
-    const { columns, cell } = media
+  function drawScatter() {
     const now = performance.now()
+    const dt = scattered.size ? now - lastMotion : 16
+    lastMotion = now
+    if (pointer && now - pointer.time < 100) scatter(now)
+    pointer = null
+    const { width: w, height: h, font, size, ground } = media.cell
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.fillStyle = cell.ground
-    for (const [i, pulse] of lifts) {
-      const phase = (now - pulse.start) / 360
-      if (phase >= 1) lifts.delete(i)
-      if (phase <= 0 || phase >= 1) continue
-      // Keep the tallest marks inside the top padding of the cell.
-      const lift = Math.round(cell.height * 0.14 * pulse.strength * sin(PI * phase) ** 2)
-      if (!lift) continue
-      const col = i % columns
-      const row = Math.floor(i / columns)
-      const x = Math.round(col * cell.width)
-      const y = Math.round(row * cell.height)
-      const w = Math.round((col + 1) * cell.width) - x
-      const h = Math.round((row + 1) * cell.height) - y
-      ctx.drawImage(media, x, y + lift, w, h - lift, x, y, w, h - lift)
-      ctx.fillRect(x, y + h - lift, w, lift)
+    ctx.font = font
+    ctx.fillStyle = ground
+    const push = 1 - Math.exp(-dt / 36)
+    const settle = 1 - Math.exp(-dt / 95)
+    // Clear the old positions together so one cell cannot erase a neighbour in flight.
+    for (const [i, p] of scattered) {
+      const outward = now - p.time < 90
+      const ease = outward ? push : settle
+      p.dx += ((outward ? p.tx : 0) - p.dx) * ease
+      p.dy += ((outward ? p.ty : 0) - p.dy) * ease
+      p.moving = Math.max(Math.abs(p.dx), Math.abs(p.dy)) >= 0.5
+      if (!p.moving) {
+        if (!outward) scattered.delete(i)
+        continue
+      }
+      const x = Math.round(p.col * w)
+      const y = Math.round(p.row * h)
+      ctx.fillRect(x, y, Math.round((p.col + 1) * w) - x, Math.round((p.row + 1) * h) - y)
     }
+    // Centre odd-width strokes on pixels.
+    const half = Math.round(size * 0.09) % 2 / 2
+    for (const p of scattered.values()) {
+      if (!p.moving) continue
+      ctx.fillStyle = ctx.strokeStyle = p.color
+      const x = Math.round((p.col + 0.5) * w + p.dx)
+      const y = Math.round((p.row + 0.5) * h + p.dy)
+      asciiGlyph(ctx, p.char, p.char === '|' ? x + half : x, p.char === '-' ? y + half : y, size)
+    }
+    ctx.restore()
+  }
+
+  // The palette is transparent outside the moving cells. Apply it directly to
+  // the shared glyph mask on the empty scene layer before adding other marks.
+  function tintGlyphs(image) {
+    const palette = patches.palette ??= Object.assign(document.createElement('canvas'), {
+      width: media.columns, height: media.rows,
+    })
+    palette.getContext('2d').putImageData(image, 0, 0)
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.drawImage(media.ink, 0, 0)
+    ctx.globalCompositeOperation = 'source-in'
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(palette, 0, 0, layer.width, layer.height)
     ctx.restore()
   }
 
@@ -118,39 +165,11 @@ function createScene(layer, media, id) {
     lit.width = layer.width
     lit.height = layer.height
     const c = lit.getContext('2d')
-    patches.cypressesInk ??= media.ink()
-    c.drawImage(patches.cypressesInk, 0, 0, lit.width, lit.height)
+    c.drawImage(media.ink, 0, 0, lit.width, lit.height)
     c.globalCompositeOperation = 'source-in'
     c.imageSmoothingEnabled = false
     c.drawImage(grid, 0, 0, lit.width, lit.height)
     return lit
-  }
-
-  // Draw light shapes in grid units on a cached canvas, keep them only where `lit` has
-  // glyphs (or, with destination-in, where a mask is set), then lay the result over the
-  // painting. `box` limits the work to a region.
-  function cypressesShine(lit, box, light, keep = 'source-in') {
-    const scratch = patches.cypressesScratch ??= Object.assign(document.createElement('canvas'), { width: layer.width, height: layer.height })
-    const c = scratch.getContext('2d')
-    const sx = layer.width / 1000
-    const sy = layer.height / 1000
-    const [x0, y0, x1, y1] = [box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy].map(Math.round)
-    c.globalCompositeOperation = 'source-over'
-    c.globalAlpha = 1
-    c.setTransform(1, 0, 0, 1, 0, 0)
-    c.clearRect(x0, y0, x1 - x0, y1 - y0)
-    c.setTransform(sx, 0, 0, sy, 0, 0)
-    light(c)
-    c.setTransform(1, 0, 0, 1, 0, 0)
-    c.globalAlpha = 1
-    c.globalCompositeOperation = keep
-    const kx = lit.width / layer.width
-    const ky = lit.height / layer.height
-    c.drawImage(lit, x0 * kx, y0 * ky, (x1 - x0) * kx, (y1 - y0) * ky, x0, y0, x1 - x0, y1 - y0)
-    ctx.save()
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.drawImage(scratch, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0)
-    ctx.restore()
   }
 
   // Cells that pass `test`, with their place in grid units and in layer pixels.
@@ -272,7 +291,8 @@ function createScene(layer, media, id) {
       c.fillRect(0, 0, tile.width, height)
       return tile
     })
-    return { tiles, y0, height, lean, step: Math.max(2, Math.round(layer.width / 300)) }
+    const paints = tiles.map(tile => ctx.createPattern(tile, 'no-repeat'))
+    return { paints, width: tiles[0].width, y0, height, lean, step: Math.max(2, Math.round(layer.width / 300)) }
   }
 
   // The cypresses with a narrow margin of sky. Where the tree leans away from its
@@ -322,7 +342,7 @@ function createScene(layer, media, id) {
     sides.addColorStop(1, 'transparent')
     c.fillStyle = sides
     c.fillRect(0, 0, tile.width, tile.height)
-    return { tile, left: Math.round(x0 * sx) }
+    return { paint: ctx.createPattern(tile, 'no-repeat'), width: tile.width, height: tile.height, left: Math.round(x0 * sx) }
   }
 
   // A soft spiral of light with two arms, to turn slowly through the glyphs of a curl.
@@ -372,69 +392,76 @@ function createScene(layer, media, id) {
     })
 
     // Each sheared column carries one value of the gust. The near wheat is pushed further.
-    const { tiles, y0, height, lean, step } = patches[1] ??= cypressesWheat()
+    const { paints, width, y0, height, lean, step } = patches[1] ??= cypressesWheat()
     const fronts = cypressesFronts(t)
     ctx.save()
-    for (let u = 0; u < tiles[0].width; u += step) {
-      const f = cypressesGust((u + step / 2) / sx, 690, t, 1, fronts)
-      if (f < 0.004) continue
-      const gust = f * (1 + 0.18 * sin(t * 3.4 - u / sx * 0.05))
-      const top = 0.9 * sx * gust
-      const depth = 4.4 / 266 * sx / sy * gust
-      const w = Math.min(step, tiles[0].width - u)
-      ctx.setTransform(1, 0, -lean - depth, 1 + 0.3 * depth, -top, y0 + 0.3 * top)
-      ctx.globalAlpha = 1
-      ctx.drawImage(tiles[0], u, 0, w, height, u, 0, w, height)
-      if (f < 0.04) continue
-      ctx.globalAlpha = 0.6 * f
-      ctx.drawImage(tiles[1], u, 0, w, height, u, 0, w, height)
+    // Draw all stalks before their highlights to bind each texture only once.
+    for (let warm = 0; warm < paints.length; warm++) {
+      ctx.fillStyle = paints[warm]
+      for (let u = 0; u < width; u += step) {
+        const f = cypressesGust((u + step / 2) / sx, 690, t, 1, fronts)
+        if (f < (warm ? 0.04 : 0.004)) continue
+        const gust = f * (1 + 0.18 * sin(t * 3.4 - u / sx * 0.05))
+        const top = 0.9 * sx * gust
+        const depth = 4.4 / 266 * sx / sy * gust
+        ctx.setTransform(1, 0, -lean - depth, 1 + 0.3 * depth, -top, y0 + 0.3 * top)
+        if (warm) ctx.globalAlpha = 0.6 * f
+        ctx.fillRect(u, 0, Math.min(step, width - u), height)
+      }
     }
     ctx.restore()
 
     const tree = patches[2] ??= cypressesTree()
     const tip = cypressesLean(t)
     ctx.save()
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    for (let y = 0; y < tree.tile.height; y += 3) {
-      const d = tip * sx * (1 - (y + 1.5) / tree.tile.height) ** 1.8
+    ctx.fillStyle = tree.paint
+    for (let y = 0; y < tree.height; y += 3) {
+      const d = tip * sx * (1 - (y + 1.5) / tree.height) ** 1.8
       if (Math.abs(d) < 0.05) break
-      ctx.drawImage(tree.tile, 0, y, tree.tile.width, 3, tree.left + d, y, tree.tile.width, 3)
+      ctx.setTransform(1, 0, 0, 1, tree.left + d, 0)
+      ctx.fillRect(0, y, tree.width, 3)
     }
     ctx.restore()
   }
 
   function cypressesAscii(t) {
     patches[0] ??= cypressesLitInk((r, g, b) => [...cypressesLift(r, g, b, 0.3), 255])
-    patches[1] ??= cypressesCurls.map(([, , , sense]) => cypressesSpiral(sense))
+    patches[1] ??= [cypressesSpiral(-1), cypressesSpiral(1)]
     patches[2] ??= cypressesProfile()
     const lean = cypressesLean(t)
     const stir = unit(-lean / 7)
-    cypressesShine(patches[0], [0, 0, 1000, 1000], c => {
-      // Light winds slowly round each curl of sky.
-      const round = layer.width / layer.height
-      cypressesCurls.forEach(([x, y, r, sense], n) => {
-        c.save()
-        c.translate(x, y)
-        c.scale(1, round)
-        c.rotate(sense * t * tau / 36 + n)
-        c.globalAlpha = 0.5
-        c.drawImage(patches[1][n], -r, -r, 2 * r, 2 * r)
-        c.restore()
-      })
-      // The gust front lights the wheat as it crosses.
-      for (const [front, strength] of cypressesFronts(t)) {
-        c.save()
-        c.transform(350 / 256, 0, -0.45, 1, front - 70 + 0.45 * 850, 0)
-        c.globalAlpha = 0.8 * strength
-        c.drawImage(patches[2], 0, 690, 256, 310)
-        c.restore()
-      }
-      // The tree stirs from the top down when the gust reaches it.
-      if (stir > 0.01) {
-        c.globalAlpha = 0.55 * stir
-        c.drawImage(patches[2], 0, 0, 256, 1, 760, 0, 190, 700)
-      }
+    // This is the first pass, so the scene layer itself can hold the light mask.
+    ctx.save()
+    // Light winds slowly round each curl of sky.
+    const round = layer.width / layer.height
+    cypressesCurls.forEach(([x, y, r, sense], n) => {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.scale(1, round)
+      ctx.rotate(sense * t * tau / 36 + n)
+      ctx.globalAlpha = 0.5
+      ctx.drawImage(patches[1][sense > 0 ? 1 : 0], -r, -r, 2 * r, 2 * r)
+      ctx.restore()
     })
+    // The gust front lights the wheat as it crosses.
+    const fronts = cypressesFronts(t)
+    for (const [front, strength] of fronts) {
+      ctx.save()
+      ctx.transform(350 / 256, 0, -0.45, 1, front - 70 + 0.45 * 850, 0)
+      ctx.globalAlpha = 0.8 * strength
+      ctx.drawImage(patches[2], 0, 690, 256, 310)
+      ctx.restore()
+    }
+    // The tree stirs from the top down when the gust reaches it.
+    if (stir > 0.01) {
+      ctx.globalAlpha = 0.55 * stir
+      ctx.drawImage(patches[2], 0, 0, 256, 1, 760, 0, 190, 700)
+    }
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-in'
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.drawImage(patches[0], 0, 0)
+    ctx.restore()
 
     // Stalks bend into \ marks at the crest of each gust; the cypress tip leans the same way.
     patches[3] ??= cypressesCells((r, g, b, x, y, letter, i) => y > 705 && r > b * 1.35 && r > g * 0.8 && letter !== 32 && seed(i) < 0.3 && {})
@@ -445,7 +472,6 @@ function createScene(layer, media, id) {
     patches[4] ??= cypressesCells((r, g, b, x, y, letter, i) => x > 740 && x < 960 && y < 600 && (letter === 124 || letter === 47)
       && [-2, -1, 0, 1, 2].some(d => foliage(i + d)) && { height: (1 - y / 600) ** 1.5 })
     // Each cell flips at its own threshold and the flip is short, so few cells are caught halfway.
-    const fronts = cypressesFronts(t)
     cypressesMarks(patches[3], '\\', '#f4d98c', cell => 6 * (cypressesGust(cell.x, cell.y, t, 1, fronts) - 0.5 - 0.3 * seed(cell.i + 5)))
     cypressesMarks(patches[4], '\\', '#79b072', cell => 6 * (1.3 * stir * cell.height - 0.15 - 0.2 * seed(cell.i + 6)))
   }
@@ -466,6 +492,8 @@ function createScene(layer, media, id) {
   const sundaySun = [[470, 705, 42, 12], [560, 765, 34, 10], [430, 935, 48, 13], [610, 955, 40, 11], [160, 955, 52, 13],
     [745, 700, 30, 9], [950, 650, 36, 10], [880, 965, 44, 12], [300, 990, 40, 9]]
   const sundayShade = [[390, 560, 40, 10], [700, 565, 32, 9], [320, 330, 30, 7], [450, 640, 44, 11], [660, 420, 30, 8]]
+  const sundaySunBox = [70, 625, 1000, 1000]
+  const sundayShadeBox = [260, 315, 760, 665]
 
   // Class masks of shaded lawn, sunny lawn and open water, from a small copy of the source.
   function sundayMasks(source, width, height) {
@@ -584,7 +612,36 @@ function createScene(layer, media, id) {
     c.drawImage(mask, -left, -top, layer.width, layer.height)
     c.globalCompositeOperation = 'source-in'
     c.drawImage(img, -left, -top, layer.width, layer.height)
-    return { tile, left, top }
+    return { paint: ctx.createPattern(tile, 'no-repeat'), width: tile.width, height: tile.height, left, top }
+  }
+
+  // Clip both passes to the lit band. Reuse the complete mask and scratch canvas
+  // so the renderer can draw them without extracting a new image for each crop.
+  function sundayShine(mask, box, light, keep = 'source-in') {
+    const scratch = patches.scratch ??= Object.assign(document.createElement('canvas'), {
+      width: layer.width, height: layer.height,
+    })
+    const c = scratch.getContext('2d')
+    const sx = layer.width / 1000
+    const sy = layer.height / 1000
+    const [x0, y0, x1, y1] = [box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy].map(Math.round)
+    for (const target of [c, ctx]) {
+      target.save()
+      target.setTransform(1, 0, 0, 1, 0, 0)
+      target.beginPath()
+      target.rect(x0, y0, x1 - x0, y1 - y0)
+      target.clip()
+    }
+    c.clearRect(x0, y0, x1 - x0, y1 - y0)
+    c.setTransform(sx, 0, 0, sy, 0, 0)
+    light(c)
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.globalAlpha = 1
+    c.globalCompositeOperation = keep
+    c.drawImage(mask, 0, 0, layer.width, layer.height)
+    ctx.drawImage(scratch, 0, 0)
+    c.restore()
+    ctx.restore()
   }
 
   function sundayOriginal(t) {
@@ -595,12 +652,13 @@ function createScene(layer, media, id) {
     // Rows of water slide a little to and fro; the swell travels down the river.
     patches[1] ??= [sundayWater(waterMask, 0, 180, 610, 305), sundayWater(waterMask, 0, 300, 125, 625)]
     ctx.save()
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    for (const { tile, left, top } of patches[1]) {
-      for (let y = 0; y < tile.height; y += 2) {
+    for (const { paint, width, height, left, top } of patches[1]) {
+      ctx.fillStyle = paint
+      for (let y = 0; y < height; y += 2) {
         const gy = (top + y) * 1000 / layer.height
         const dx = 1.4 * sx * sin(gy * 0.45 - t * 1.6) * (0.65 + 0.35 * sin(t * 0.47 + gy * 0.03))
-        ctx.drawImage(tile, 0, y, tile.width, 2, left + dx, top + y, tile.width, 2)
+        ctx.setTransform(1, 0, 0, 1, left + dx, top)
+        ctx.fillRect(0, y, width, 2)
       }
     }
     ctx.restore()
@@ -608,7 +666,7 @@ function createScene(layer, media, id) {
     patches[2] ??= sundaySun.map(([, , rx, ry], i) => sundayDots(rx, ry, ['#8f9470', '#a3a074', '#7e8a6c', '#b0a878', '#969c80', '#a09466'], 1000 + 500 * i))
     patches[3] ??= sundayShade.map(([, , rx, ry], i) => sundayDots(rx, ry, ['#3d6246', '#325537', '#49694e', '#4a557a', '#2f4a3a', '#5b4a6a'], 9000 + 500 * i))
     for (const [flecks, tiles, mask, salt] of [[sundaySun, patches[2], shadeMask, 0], [sundayShade, patches[3], sunMask, 20]]) {
-      cypressesShine(mask, [0, 280, 1000, 1000], c => {
+      sundayShine(mask, flecks === sundaySun ? sundaySunBox : sundayShadeBox, c => {
         flecks.forEach((fleck, i) => {
           const [x, y, a] = sundayFleck(fleck, i + salt, t)
           c.globalAlpha = 0.8 * a
@@ -637,7 +695,7 @@ function createScene(layer, media, id) {
 
     // Sun through the leaves lifts the glyphs of the shaded lawn; leaf shadow dims the sunny lawn.
     for (const [flecks, lit, salt, strength] of [[sundaySun, patches[2], 0, 0.85], [sundayShade, patches[3], 20, 0.75]]) {
-      cypressesShine(lit, [0, 280, 1000, 1000], c => {
+      sundayShine(lit, flecks === sundaySun ? sundaySunBox : sundayShadeBox, c => {
         flecks.forEach((fleck, i) => {
           const [x, y, a] = sundayFleck(fleck, i + salt, t)
           c.globalAlpha = strength * a
@@ -647,7 +705,7 @@ function createScene(layer, media, id) {
     }
     // Troughs of the swell run along the river in long thin bands.
     const swell = sundaySwell(t)
-    cypressesShine(patches[4], [0, 180, 610, 625], c => {
+    sundayShine(patches[4], [0, 180, 610, 625], c => {
       for (const [x, y, a] of swell) {
         c.globalAlpha = 0.6 * a
         c.drawImage(patches[5], x - 120, y - 11, 240, 22)
@@ -825,7 +883,6 @@ function createScene(layer, media, id) {
     const { columns, rows, colors, letters, cell } = media
     const first = Math.floor(bridgeTop * rows / 1000)
     const list = []
-    const stencil = new ImageData(columns, rows)
     for (let i = first * columns; i < columns * rows; i++) {
       if (letters[i] === cell.shadowGlyph) continue
       const x = (i % columns + 0.5) * 1000 / columns
@@ -833,7 +890,6 @@ function createScene(layer, media, id) {
       const water = bridgeWater(x, y, colors[4 * i], colors[4 * i + 1], colors[4 * i + 2])
       if (water < 0.05) continue
       list.push([i, water])
-      stencil.data[4 * i + 3] = 255
     }
     const crests = cypressesCells((r, g, b, x, y, letter, i) => {
       if (letter !== cell.shadowGlyph || y < bridgeTop) return
@@ -855,33 +911,15 @@ function createScene(layer, media, id) {
       color[3 * n + 1] = 0.5 * colors[4 * i + 1] + 132
       color[3 * n + 2] = 0.5 * colors[4 * i + 2] + 122
     })
-    const full = () => {
-      const c = document.createElement('canvas')
-      c.width = media.width
-      c.height = media.height
-      const x = c.getContext('2d')
-      x.imageSmoothingEnabled = false
-      return [c, x]
-    }
-    // The mask tints the reflections. Crests replace entire glyphs separately.
-    const [shapes, sc] = full()
-    sc.drawImage(media.ink(), 0, 0)
-    const small = document.createElement('canvas')
-    small.width = columns
-    small.height = rows
-    small.getContext('2d').putImageData(stencil, 0, 0)
-    sc.globalCompositeOperation = 'destination-in'
-    sc.drawImage(small, 0, 0, shapes.width, shapes.height)
     const ground = [1, 3, 5].map(k => parseInt(cell.ground.slice(k, k + 2), 16))
-    const [buffer] = full()
     // Per-frame scratch arrays, allocated once.
     const scratch = { phase: new Float32Array(rows), slope: new Float32Array(rows), bend: new Float32Array(columns), gust: new Float32Array(columns * rows) }
-    return { count, index, weight, crests, color, shapes, ground, paint: small, image: new ImageData(columns, rows), buffer, first, ...scratch }
+    return { count, index, weight, crests, color, ground, image: new ImageData(columns, rows), first, ...scratch }
   }
 
   function bridgeAscii(t, breeze) {
     patches[1] ??= bridgeCells()
-    const { count, index, weight, crests, color, shapes, ground, paint, image, buffer, first, phase, slope, bend, gust } = patches[1]
+    const { count, index, weight, crests, color, ground, image, first, phase, slope, bend, gust } = patches[1]
     const { columns, rows } = media
     const data = image.data
     // Crests bend gently, so they never line up with a whole row of the grid.
@@ -930,16 +968,7 @@ function createScene(layer, media, id) {
       data[k + 2] = lit ? color[3 * n + 2] : ground[2]
       data[k + 3] = 255 * weight[n] * alpha
     }
-    paint.getContext('2d').putImageData(image, 0, 0)
-    const sy = first * media.height / rows
-    const sh = media.height - sy
-    const bc = buffer.getContext('2d')
-    bc.globalCompositeOperation = 'source-over'
-    bc.clearRect(0, sy, buffer.width, sh)
-    bc.drawImage(paint, 0, first, columns, rows - first, 0, sy, buffer.width, sh)
-    bc.globalCompositeOperation = 'destination-in'
-    bc.drawImage(shapes, 0, sy, buffer.width, sh, 0, sy, buffer.width, sh)
-    ctx.drawImage(buffer, 0, sy, buffer.width, sh, 0, first * 1000 / rows, 1000, 1000 - first * 1000 / rows)
+    tintGlyphs(image)
     cypressesMarks(crests, '-', '#c1e2d8', cell =>
       cell.weight * Math.min(1, gust[cell.i]) * bridgeSmooth(cell.jitter, 0.85, swellAt(cell.i)))
   }
@@ -1159,14 +1188,12 @@ function createScene(layer, media, id) {
     const first = Math.floor(moonTop * rows / 1000)
     const last = Math.ceil(moonBottom * rows / 1000)
     const list = []
-    const stencil = new ImageData(columns, rows)
     for (let i = first * columns; i < last * columns; i++) {
       if (letters[i] === 32) continue
       const lum = 0.3 * colors[4 * i] + 0.59 * colors[4 * i + 1] + 0.11 * colors[4 * i + 2]
       const sky = unit((lum - 66) / 16)
       if (sky < 0.05) continue
       list.push([i, sky])
-      stencil.data[4 * i + 3] = 255
     }
     const count = list.length
     const index = new Uint32Array(count)
@@ -1183,29 +1210,12 @@ function createScene(layer, media, id) {
       // Glyphs near the moon are already warm, so the mist shows as a paler, silvery light.
       image.data.set(moonTint(glow[n]).map(c => c + (255 - c) * 0.35), 4 * i)
     })
-    const full = () => {
-      const c = document.createElement('canvas')
-      c.width = media.width
-      c.height = media.height
-      const x = c.getContext('2d')
-      x.imageSmoothingEnabled = false
-      return [c, x]
-    }
-    const [shapes, sc] = full()
-    sc.drawImage(media.ink(), 0, 0)
-    const small = document.createElement('canvas')
-    small.width = columns
-    small.height = rows
-    small.getContext('2d').putImageData(stencil, 0, 0)
-    sc.globalCompositeOperation = 'destination-in'
-    sc.drawImage(small, 0, 0, shapes.width, shapes.height)
-    const [buffer] = full()
-    return { count, index, weight, glow, shapes, paint: small, image, buffer, first, last }
+    return { count, index, weight, glow, image }
   }
 
   function moonAscii(t, veils) {
     patches[1] ??= moonCells()
-    const { count, index, weight, glow, shapes, paint, image, buffer, first, last } = patches[1]
+    const { count, index, weight, glow, image } = patches[1]
     const { columns, rows } = media
     const data = image.data
     const { cover, breath } = moonHalo(veils, t)
@@ -1226,16 +1236,7 @@ function createScene(layer, media, id) {
       if (hh < 1) mist += haloAlpha * Math.exp(-4 * hh) * (1 - Math.sqrt(hh))
       data[4 * i + 3] = 255 * weight[n] * unit(mist * (0.3 + glow[n]) * 1.3)
     }
-    paint.getContext('2d').putImageData(image, 0, 0)
-    const sy = first * media.height / rows
-    const sh = (last - first) * media.height / rows
-    const bc = buffer.getContext('2d')
-    bc.globalCompositeOperation = 'source-over'
-    bc.clearRect(0, sy, buffer.width, sh)
-    bc.drawImage(paint, 0, first, columns, last - first, 0, sy, buffer.width, sh)
-    bc.globalCompositeOperation = 'destination-in'
-    bc.drawImage(shapes, 0, sy, buffer.width, sh, 0, sy, buffer.width, sh)
-    ctx.drawImage(buffer, 0, sy, buffer.width, sh, 0, first * 1000 / rows, 1000, (last - first) * 1000 / rows)
+    tintGlyphs(image)
   }
 
   function moon(t) {
@@ -1289,6 +1290,8 @@ function createScene(layer, media, id) {
     const c = tile.getContext('2d')
     c.imageSmoothingQuality = 'high'
     c.drawImage(img, 0, 0, W, H)
+    // All strips sample the same texture, transformed with the strip.
+    const texture = ctx.createPattern(tile, 'no-repeat')
     const step = Math.max(2, Math.round(W / 380))
     const knotY = 25
     const knots = Math.ceil(1000 / knotY)
@@ -1314,6 +1317,7 @@ function createScene(layer, media, id) {
     const shift = new Float32Array((knots + 1) * 2)
     return phase => {
       ctx.save()
+      ctx.fillStyle = texture
       for (const { left, width, data, segments } of columns) {
         for (let k = 0; k <= knots; k++) {
           const a = wavePulse(phase - data[k * 6 + 2])
@@ -1345,7 +1349,7 @@ function createScene(layer, media, id) {
           ctx.setTransform(1, 0, shear, scale, shift[2 * k] - shear * y0, y0 + shift[2 * k + 1] - scale * y0)
           // Overlap the next column and segment by a pixel, so antialiased edges never
           // reveal the undisplaced picture below.
-          ctx.drawImage(tile, left, y0, width + 1, h + 1, left, y0, width + 1, h + 1)
+          ctx.fillRect(left, y0, width + 1, h + 1)
         }
       }
       ctx.restore()
@@ -1356,12 +1360,6 @@ function createScene(layer, media, id) {
   // A per-cell colour map tints a cached glyph mask, so the grid itself never moves.
   function waveGlyphs(fields) {
     const { columns, rows, colors } = media
-    const W = layer.width
-    const H = layer.height
-    const mask = document.createElement('canvas')
-    mask.width = W
-    mask.height = H
-    mask.getContext('2d').drawImage(media.ink(), 0, 0, W, H)
     const cells = []
     for (let i = 0; i < columns * rows; i++) {
       if (media.letters[i] === 32) continue
@@ -1378,10 +1376,6 @@ function createScene(layer, media, id) {
       }
       if (weight * blue > 0.02) cells.push(i, weight * blue, lag)
     }
-    const map = document.createElement('canvas')
-    map.width = columns
-    map.height = rows
-    const mapCtx = map.getContext('2d')
     const tint = new ImageData(columns, rows)
     // Hokusai's pale blue, the lightest tone of the printed wave.
     for (let i = 0; i < columns * rows; i++) tint.data.set([132, 184, 214], 4 * i)
@@ -1389,14 +1383,7 @@ function createScene(layer, media, id) {
       for (let n = 0; n < cells.length; n += 3) {
         tint.data[4 * cells[n] + 3] = 235 * cells[n + 1] * wavePulse(phase - cells[n + 2])
       }
-      mapCtx.putImageData(tint, 0, 0)
-      ctx.save()
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.drawImage(mask, 0, 0)
-      ctx.globalCompositeOperation = 'source-in'
-      ctx.imageSmoothingEnabled = false
-      ctx.drawImage(map, 0, 0, W, H)
-      ctx.restore()
+      tintGlyphs(tint)
     }
   }
 
@@ -1802,7 +1789,7 @@ function createScene(layer, media, id) {
       ctx.font = `${size}px OpenMono, monospace`
       // The branch glyphs, re-inked in petal colour, for petals that cross them.
       patches[2] ??= (() => {
-        const ink = media.ink()
+        const ink = media.ink
         const c = ink.getContext('2d')
         c.globalCompositeOperation = 'source-in'
         c.fillStyle = '#a2675b'
@@ -1917,7 +1904,7 @@ function createScene(layer, media, id) {
     cells.width = columns
     cells.height = rows
     cells.getContext('2d').putImageData(palette, 0, 0)
-    c.drawImage(media.ink(), 0, 0, tile.width, tile.height)
+    c.drawImage(media.ink, 0, 0, tile.width, tile.height)
     c.globalCompositeOperation = 'source-in'
     c.imageSmoothingEnabled = false
     c.drawImage(cells, 0, 0, tile.width, tile.height)
@@ -1956,7 +1943,7 @@ function createScene(layer, media, id) {
   function draw(t) {
     ctx.clearRect(0, 0, 1000, 1000)
     paint(t)
-    if (lifts.size) drawLifts()
+    if (pointer || scattered.size) drawScatter()
   }
 
   return { resize, draw, hover }
