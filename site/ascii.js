@@ -3,8 +3,9 @@ const asciiRamp = '.:;!i+=ctvxozanO%8MW#@'
 const asciiContours = '-/|\\'
 const asciiGround = { dark: '#091210', paper: '#efe9da' }
 
-// One column spans about 4 CSS pixels. Cells use whole device pixels so glyphs stay sharp.
-const asciiColumn = 4
+// One column spans about 6 CSS pixels, so each glyph keeps a readable shape.
+// Cells use whole device pixels so glyphs stay sharp.
+const asciiColumn = 6
 function asciiCellFor(scale) {
   const width = Math.max(6, Math.round(asciiColumn * scale))
   const size = Math.round(width * 1.28)
@@ -143,7 +144,7 @@ async function asciiPainting(work, container) {
     }
     const tone = new Float32Array(count)
     // Dark grounds lift the shadows, so dark trees and water get denser glyphs.
-    const lift = paper ? 1 : 0.7
+    const lift = paper ? 1 : 0.6
     for (let i = 0; i < count; i++) tone[i] = unit(0.92 * base[i] + 1.35 * (flat[i] - base[i])) ** lift
 
     // Trace the strongest edges of a softened tone map with - / | \ marks.
@@ -178,8 +179,11 @@ async function asciiPainting(work, container) {
     const edgeFloor = Math.max(edgeLevel / 255, 0.2)
 
     const { atlas, slot, ramp } = asciiAtlas(cell)
-    // On dark grounds even deep shadow keeps a faint glyph, so dark trees and water stay legible.
-    const shadow = paper ? 0.15 : 0.05
+    // On dark grounds every cell keeps a glyph, so dark trees and water stay legible.
+    const shadow = paper ? 0.15 : 0
+    const floor = paper ? 0 : 0.22
+    // The animation layer can replace the faintest glyphs with ripples or dots of light.
+    const shadowGlyph = paper ? 32 : ramp.charCodeAt(Math.round(floor * (ramp.length - 1)))
     const letters = new Uint8Array(count)
     const tint = new ImageData(columns, rows)
     // Each mark names the edge direction and the two neighbours across it.
@@ -199,7 +203,8 @@ async function asciiPainting(work, container) {
         glyph = mark
         amount = Math.max(amount, soft[i], 0.45)
       } else if (amount >= shadow) {
-        glyph = ramp[Math.round(((amount - shadow) / (1 - shadow)) ** 1.35 * (ramp.length - 1))]
+        const t = ((amount - shadow) / (1 - shadow)) ** 1.35
+        glyph = ramp[Math.round((floor + (1 - floor) * t) * (ramp.length - 1))]
       }
       letters[i] = glyph.charCodeAt(0)
 
@@ -209,7 +214,7 @@ async function asciiPainting(work, container) {
       const b = colors[4 * i + 2]
       const gray = (r + g + b) / 3
       const top = Math.max(r, g, b, 24)
-      const value = 255 * (paper ? 0.6 - 0.34 * amount : 0.62 + 0.52 * amount ** 0.8) / top
+      const value = 255 * (paper ? 0.6 - 0.34 * amount : 0.8 + 0.45 * amount ** 0.8) / top
       const saturation = paper ? 1.35 : 1.45
       tint.data[4 * i] = (gray + (r - gray) * saturation) * value
       tint.data[4 * i + 1] = (gray + (g - gray) * saturation) * value
@@ -245,34 +250,20 @@ async function asciiPainting(work, container) {
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(palette, 0, 0, canvas.width, canvas.height)
     ctx.imageSmoothingEnabled = true
-    const bloom = paper ? [] : [3, 9].map(scale => {
-      const glow = document.createElement('canvas')
-      glow.width = Math.max(1, Math.round(canvas.width / scale))
-      glow.height = Math.max(1, Math.round(canvas.height / scale))
-      const c = glow.getContext('2d')
-      c.imageSmoothingQuality = 'high'
-      c.drawImage(canvas, 0, 0, glow.width, glow.height)
-      return glow
-    })
     // A faint copy of the painting sits behind the glyphs, so large shapes read at a glance.
+    // It stays faint: the sample is small, and a stronger copy blurs the gaps between glyphs.
     const ground = paper ? asciiGround.paper : asciiGround.dark
     ctx.globalCompositeOperation = 'destination-over'
-    ctx.globalAlpha = paper ? 0.12 : 0.3
+    ctx.globalAlpha = paper ? 0.12 : 0.16
     ctx.drawImage(sample, 0, 0, canvas.width, canvas.height)
     ctx.globalAlpha = 1
     ctx.fillStyle = ground
     ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.globalCompositeOperation = 'lighter'
-    bloom.forEach((glow, i) => {
-      ctx.globalAlpha = [0.16, 0.12][i]
-      ctx.drawImage(glow, 0, 0, canvas.width, canvas.height)
-    })
-    ctx.globalAlpha = 1
     ctx.globalCompositeOperation = 'source-over'
 
     Object.assign(canvas, {
       columns, rows, colors, letters, ink: paintInk, version: canvas.version + 1,
-      cell: { ...cell, ground, paper },
+      cell: { ...cell, ground, paper, shadowGlyph },
     })
   }
 

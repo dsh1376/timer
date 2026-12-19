@@ -631,8 +631,8 @@ function createScene(layer, media, id) {
       return 6 * (depth - 0.3 - 0.3 * seed(cell.i + 91))
     })
 
-    // Dots of sun appear in the empty cells of the shade, as in Seurat's own points.
-    patches[6] ??= cypressesCells((r, g, b, x, y, letter, i) => letter === 32 && classOf(x, y) === 0 && seed(i + 77) < 0.7 && {})
+    // Dots of sun replace the faintest glyphs in the shade.
+    patches[6] ??= cypressesCells((r, g, b, x, y, letter, i) => letter === media.cell.shadowGlyph && classOf(x, y) === 0 && seed(i + 77) < 0.7 && {})
     // The cell lists are built. Free the full-size pixel copy they were read from.
     delete patches.cypressesPixels
     const flecks = sundaySun.map((fleck, i) => sundayFleck(fleck, i, t))
@@ -799,6 +799,7 @@ function createScene(layer, media, id) {
     const list = []
     const stencil = new ImageData(columns, rows)
     for (let i = first * columns; i < columns * rows; i++) {
+      if (letters[i] === cell.shadowGlyph) continue
       const x = (i % columns + 0.5) * 1000 / columns
       const y = (Math.floor(i / columns) + 0.5) * 1000 / rows
       const water = bridgeWater(x, y, colors[4 * i], colors[4 * i + 1], colors[4 * i + 2])
@@ -806,19 +807,21 @@ function createScene(layer, media, id) {
       list.push([i, water])
       stencil.data[4 * i + 3] = 255
     }
+    const crests = cypressesCells((r, g, b, x, y, letter, i) => {
+      if (letter !== cell.shadowGlyph || y < bridgeTop) return
+      const water = bridgeWater(x, y, r, g, b)
+      if (water >= 0.05) return { weight: Math.sqrt(water), jitter: 0.3 + 0.35 * seed(i) }
+    })
+    delete patches.cypressesPixels
     // Flat typed arrays keep the per-frame loop cheap.
     const count = list.length
     const index = new Uint32Array(count)
     const weight = new Float32Array(count)
-    const blank = new Uint8Array(count)
-    const jitter = new Float32Array(count)
     const color = new Uint8ClampedArray(3 * count)
     list.forEach(([i, water], n) => {
       index[n] = i
       // Partly open water still mirrors light, so the weight rises fast.
       weight[n] = Math.sqrt(water)
-      blank[n] = letters[i] === 32 ? 1 : 0
-      jitter[n] = 0.3 + 0.35 * seed(i)
       // Each mark keeps its own green, lifted toward the pale sky the water mirrors.
       // Glyphs are drawn brighter than their sample, so the lift must clear that.
       color[3 * n] = 0.5 * colors[4 * i] + 118
@@ -833,7 +836,7 @@ function createScene(layer, media, id) {
       x.imageSmoothingEnabled = false
       return [c, x]
     }
-    // White shapes of every water glyph, plus a - in every empty water cell.
+    // The mask tints the reflections. Crests replace entire glyphs separately.
     const [shapes, sc] = full()
     sc.drawImage(media.ink(), 0, 0)
     const small = document.createElement('canvas')
@@ -842,23 +845,16 @@ function createScene(layer, media, id) {
     small.getContext('2d').putImageData(stencil, 0, 0)
     sc.globalCompositeOperation = 'destination-in'
     sc.drawImage(small, 0, 0, shapes.width, shapes.height)
-    sc.globalCompositeOperation = 'source-over'
-    sc.strokeStyle = 'white'
-    const w = media.width / columns
-    const h = media.height / rows
-    for (let n = 0; n < count; n++) {
-      if (blank[n]) asciiGlyph(sc, '-', (index[n] % columns + 0.5) * w, (Math.floor(index[n] / columns) + 0.5) * h, cell.size)
-    }
     const ground = [1, 3, 5].map(k => parseInt(cell.ground.slice(k, k + 2), 16))
     const [buffer] = full()
     // Per-frame scratch arrays, allocated once.
     const scratch = { phase: new Float32Array(rows), slope: new Float32Array(rows), bend: new Float32Array(columns), gust: new Float32Array(columns * rows) }
-    return { count, index, weight, blank, jitter, color, shapes, ground, paint: small, image: new ImageData(columns, rows), buffer, first, ...scratch }
+    return { count, index, weight, crests, color, shapes, ground, paint: small, image: new ImageData(columns, rows), buffer, first, ...scratch }
   }
 
   function bridgeAscii(t, breeze) {
     patches[1] ??= bridgeCells()
-    const { count, index, weight, blank, jitter, color, shapes, ground, paint, image, buffer, first, phase, slope, bend, gust } = patches[1]
+    const { count, index, weight, crests, color, shapes, ground, paint, image, buffer, first, phase, slope, bend, gust } = patches[1]
     const { columns, rows } = media
     const data = image.data
     // Crests bend gently, so they never line up with a whole row of the grid.
@@ -887,24 +883,21 @@ function createScene(layer, media, id) {
       }
     }
     const shift = 0.9 + 0.23 * t
-    for (let n = 0; n < count; n++) {
-      const i = index[n]
+    const swellAt = i => {
       const row = (i / columns) | 0
       const a = phase[row] + slope[row] * bend[i - row * columns]
-      const swell = (sin(a) + 0.3 * sin(1.7 * a + shift)) / 1.3
+      return (sin(a) + 0.3 * sin(1.7 * a + shift)) / 1.3
+    }
+    for (let n = 0; n < count; n++) {
+      const i = index[n]
+      const swell = swellAt(i)
       const g = Math.min(1, gust[i])
       const k = 4 * i
-      let alpha
-      if (blank[n]) {
-        // A ragged crest: each empty cell crosses its own threshold.
-        alpha = g * bridgeSmooth(jitter[n], 0.85, swell)
-      } else if (swell > 0) {
-        alpha = 0.85 * (0.3 + 0.7 * g) * bridgeSmooth(0.1, 0.9, swell)
-      } else {
-        alpha = 0.6 * (0.3 + 0.7 * g) * bridgeSmooth(0.2, 0.9, -swell)
-      }
       // Light takes the lifted green. Shade takes the ground colour.
-      const lit = blank[n] || swell > 0
+      const lit = swell > 0
+      const alpha = lit
+        ? 0.85 * (0.3 + 0.7 * g) * bridgeSmooth(0.1, 0.9, swell)
+        : 0.6 * (0.3 + 0.7 * g) * bridgeSmooth(0.2, 0.9, -swell)
       data[k] = lit ? color[3 * n] : ground[0]
       data[k + 1] = lit ? color[3 * n + 1] : ground[1]
       data[k + 2] = lit ? color[3 * n + 2] : ground[2]
@@ -920,6 +913,8 @@ function createScene(layer, media, id) {
     bc.globalCompositeOperation = 'destination-in'
     bc.drawImage(shapes, 0, sy, buffer.width, sh, 0, sy, buffer.width, sh)
     ctx.drawImage(buffer, 0, sy, buffer.width, sh, 0, first * 1000 / rows, 1000, 1000 - first * 1000 / rows)
+    cypressesMarks(crests, '-', '#c1e2d8', cell =>
+      cell.weight * Math.min(1, gust[cell.i]) * bridgeSmooth(cell.jitter, 0.85, swellAt(cell.i)))
   }
 
   function bridge(t) {
