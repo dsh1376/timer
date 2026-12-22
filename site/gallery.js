@@ -17,14 +17,16 @@ let playing = true
 let wipe
 let frameId, previousTime
 let clock = 0
-// Spring timings, computed once. Opacity and wipe progress must not pass 1, so both are
-// critically damped. The incoming page may ring a little, since it only scales.
-// Element.animate throws on an easing it cannot parse, so older engines keep the
-// previous curves and skip the landing.
-const springs = CSS.supports('transition-timing-function', 'linear(0, 1)')
-const fade = springs ? springEasing(1.2, 1) : { duration: 760, easing: 'ease-in-out' }
-const unveil = springs ? springEasing(1.1, 1) : { duration: 1050 }
-const landing = springs && springEasing(1.2, 0.6)
+// Keep both directions on one reversible timeline. CSS owns the timing.
+const styles = getComputedStyle(document.documentElement)
+const fade = {
+  duration: parseFloat(styles.getPropertyValue('--duration-slow')),
+  easing: styles.getPropertyValue('--ease-in-out').trim(),
+}
+const unveil = {
+  duration: parseFloat(styles.getPropertyValue('--duration-very-slow')),
+  easing: styles.getPropertyValue('--ease-smooth-out').trim(),
+}
 
 // announce reads the new title once after a page turn the visitor asked for.
 function describe(work, announce = false) {
@@ -202,11 +204,7 @@ function reveal(media, asText, switching, id) {
   const sameWork = previous?.dataset.work === id
   for (const old of [...artwork.children]) {
     if (old !== previous) old.remove()
-    // A page that is still landing keeps its motion under the next page; a mode
-    // switch needs both layers at rest so the glyphs cover the same strokes.
-    else old.getAnimations().forEach(animation => {
-      if (sameWork || animation !== old.landing) animation.cancel()
-    })
+    else old.getAnimations().forEach(animation => animation.cancel())
   }
   const next = mount(media, id, sameWork ? previous.start : clock)
   if (!previous || reduced.matches) {
@@ -223,7 +221,7 @@ function reveal(media, asText, switching, id) {
     const canvas = glyphs.firstElementChild
     canvas.surface(asText ? 0 : 1)
     // The scene erases moving glyphs with paper. Wait until it covers the original.
-    // Mirror the keyframes instead of reversing the direction, so the spring leads
+    // Mirror the keyframes instead of reversing the direction, so the easing leads
     // with its fast part both ways. Progress then counts toward the target mode.
     const keyframes = [
       { opacity: 0 }, { opacity: 0, offset: asciiPaperReady }, { opacity: 1 },
@@ -245,8 +243,9 @@ function reveal(media, asText, switching, id) {
     requestAnimationFrame(surface)
   } else {
     animation = next.animate({ opacity: [0, 1] }, fade)
-    // The new page lands slightly large and settles with one small rebound.
-    if (landing) next.landing = next.animate({ transform: ['scale(1.012)', 'none'] }, landing)
+    caption.classList.remove('changed')
+    void caption.offsetWidth
+    caption.classList.add('changed')
   }
   animation.onfinish = () => {
     if (!next.isConnected || !previous.isConnected) return
@@ -323,7 +322,7 @@ function updatePlayback() {
     pending = null
   }
   const label = playing ? '暂停轮播与动画' : '继续轮播与动画'
-  autoplay.classList.toggle('paused', !playing)
+  autoplay.dataset.state = playing ? 'a' : 'b'
   autoplay.title = label
   autoplay.setAttribute('aria-label', label)
   playScene()

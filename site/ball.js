@@ -1,7 +1,6 @@
 const frame = document.querySelector('.painting')
 const ball = document.querySelector('.ball')
 const motion = document.querySelector('#motion')
-const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
 // Positions and velocities use fractions of the available travel on each axis.
 let x = 0.28

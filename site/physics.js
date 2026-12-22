@@ -38,21 +38,6 @@ function fallDistance(t, v0, gravity, drag) {
   return terminal * t + (v0 - terminal) * (1 - Math.exp(-drag * t)) / drag
 }
 
-// A CSS linear() easing that follows springSettle, and the time it takes to settle
-// within 0.1 %. Keep damping >= 1 where progress past 1 has no meaning.
-function springEasing(frequency, damping, points = 40) {
-  const omega = 2 * Math.PI * frequency
-  const rate = Math.min(damping, 1) * omega
-  // Solve e^(-rate·t)·(1 + rate·t) = 0.001 for critical damping; it bounds the rest.
-  const duration = 9.23 / rate
-  const stops = []
-  for (let i = 0; i <= points; i++) {
-    const value = i === points ? 1 : springSettle(duration * i / points, frequency, damping)
-    stops.push(Math.round(value * 10000) / 10000)
-  }
-  return { easing: `linear(${stops.join(', ')})`, duration: duration * 1000 }
-}
-
 // Advance a mass-spring toward target in place. state holds { x, v }. Stiffness and
 // damping are per unit mass. Substeps keep stiff springs stable on slow frames.
 function springStep(state, target, dt, stiffness, damping) {
@@ -65,4 +50,4 @@ function springStep(state, target, dt, stiffness, damping) {
   return state
 }
 
-if (typeof module !== 'undefined') module.exports = { springImpulse, springSettle, fallDistance, springEasing, springStep }
+if (typeof module !== 'undefined') module.exports = { springImpulse, springSettle, fallDistance, springStep }
