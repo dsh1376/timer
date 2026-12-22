@@ -22,11 +22,12 @@
   <div class="painting">
     <div id="artwork"></div>
     <div class="ball" aria-hidden="true" hidden></div>
-    <p id="status" role="status" hidden></p>
+    <p id="status" role="status"></p>
   </div>
   <main>
     <section id="counter">
       <time id="today" title="今天，北京时间"></time>
+      <h1>自 <time id="start" datetime="2026-11-07T00:00:00+08:00" title="北京时间 00:00">2026 年 11 月 7 日</time> 起</h1>
       <div class="clock" role="timer" aria-label="已过去的时间">
         <div class="days"><span>00</span>天</div>
         <div class="remainder">
@@ -35,40 +36,40 @@
           <div><span>00</span>秒</div>
         </div>
       </div>
-      <h1>自 <time id="start" datetime="2026-11-07T00:00:00+08:00" title="北京时间 00:00">2026 年 11 月 7 日</time> 起</h1>
       <noscript>请启用 JavaScript 查看已过去的时间。</noscript>
     </section>
     <footer>
       <div id="caption">
-        <a target="_blank" rel="noopener noreferrer" title="查看馆藏">
+        <a target="_blank" rel="noopener noreferrer" title="在新标签页查看馆藏">
           <span class="title"></span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
         </a>
         <span id="position"></span>
+        <p id="announcer" class="sr-only" aria-live="polite"></p>
         <p class="byline"></p>
         <p class="history"></p>
       </div>
       <div class="controls">
         <nav aria-label="切换画作">
-          <button id="previous" type="button" aria-label="上一幅" title="上一幅">
+          <button id="previous" type="button" aria-label="上一幅" title="上一幅（←）" aria-keyshortcuts="ArrowLeft">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
           </button>
-          <button id="autoplay" type="button" aria-label="暂停轮播" title="暂停轮播">
+          <button id="autoplay" type="button" aria-label="暂停轮播与动画" title="暂停轮播与动画">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path class="pause" d="M8 5v14M16 5v14"/>
               <path class="play" d="m7 4 12 8-12 8z"/>
             </svg>
           </button>
-          <button id="next" type="button" aria-label="下一幅" title="下一幅">
+          <button id="next" type="button" aria-label="下一幅" title="下一幅（→）" aria-keyshortcuts="ArrowRight">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
           </button>
         </nav>
-        <button id="render" type="button" role="switch" aria-checked="false" aria-label="像素画">
+        <button id="render" type="button" role="switch" aria-checked="false" aria-labelledby="render-on">
           <span class="thumb"></span>
-          <span data-mode="original">原画</span>
-          <span data-mode="ascii">MOSAIC</span>
+          <span data-mode="original" aria-hidden="true">原画</span>
+          <span data-mode="ascii" id="render-on" lang="en">ASCII</span>
         </button>
-        <button id="motion" type="button" aria-label="显示皮球" title="显示皮球">
+        <button id="motion" type="button" aria-label="显示皮球" title="皮球，可拖动抛出">
           <img src="./ball.svg" width="18" height="18" alt="">
         </button>
         <button id="fullscreen" type="button" hidden aria-label="进入全屏" title="进入全屏">

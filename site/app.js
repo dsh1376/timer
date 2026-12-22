@@ -17,7 +17,9 @@ function tick() {
   digits.forEach((digit, index) => {
     if (digit.textContent === values[index]) return
     digit.textContent = values[index]
-    if (index === 0 && values[index].length > 2) digit.parentElement.dataset.length = values[index].length
+    if (index > 0) return
+    if (values[0].length > 2) digit.parentElement.dataset.length = values[0].length
+    document.title = `${Number(values[0])} 天 · 计时`
   })
   timeout = setTimeout(tick, 1000 - now % 1000)
 }

@@ -5,6 +5,7 @@ const autoplay = document.querySelector('#autoplay')
 const render = document.querySelector('#render')
 const status = document.querySelector('#status')
 const position = document.querySelector('#position')
+const announcer = document.querySelector('#announcer')
 const number = value => String(value).padStart(2, '0')
 const interval = 30_000
 let current = 0
@@ -25,8 +26,10 @@ const fade = springs ? springEasing(1.2, 1) : { duration: 760, easing: 'ease-in-
 const unveil = springs ? springEasing(1.1, 1) : { duration: 1050 }
 const landing = springs && springEasing(1.2, 0.6)
 
-function describe(work) {
+// announce reads the new title once after a page turn the visitor asked for.
+function describe(work, announce = false) {
   position.textContent = `${number(current + 1)} / ${number(works.length)}`
+  if (announce) announcer.textContent = `${work.title}，${position.textContent}`
   caption.querySelector('a').href = work.source
   caption.querySelector('.title').textContent = work.title
   caption.querySelector('.byline').textContent = work.artist + '　' + work.date
@@ -112,7 +115,7 @@ async function takeOriginal(work, request) {
   return originalPainting(work, request)
 }
 
-// A scheme change repaints the pixel paintings on the new paper.
+// A scheme change repaints the glyph paintings for the new paper.
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
   asciiReadGround()
   for (const frame of artwork.children) frame.resize()
@@ -149,7 +152,10 @@ function mount(media, id, start) {
   layer.className = 'scene'
   layer.setAttribute('aria-hidden', 'true')
   layer.hidden = reduced.matches
-  if (media.cell) frame.style.backgroundColor = 'transparent'
+  if (media.cell) {
+    frame.style.backgroundColor = 'transparent'
+    frame.classList.add('glyphs')
+  }
   frame.dataset.work = id
   frame.start = start
   frame.append(media, layer)
@@ -179,6 +185,7 @@ function mount(media, id, start) {
     refresh()
   }
   media.querySelector('img')?.addEventListener('load', refresh)
+  media.addEventListener('redraw', refresh)
   frame.resize()
   if (artwork.childElementCount === 1) playScene()
   return frame
@@ -260,7 +267,7 @@ async function show(index, asText, automatic = false) {
     upcoming.cancel?.()
     upcoming = null
   }
-  status.hidden = true
+  status.textContent = ''
   render.setAttribute('aria-checked', String(asText))
   if (wipe && index === current && asText !== ascii) {
     pending = null
@@ -281,22 +288,21 @@ async function show(index, asText, automatic = false) {
   const loading = setTimeout(() => {
     if (pending !== request || automatic || (preview.isConnected && index === 0)) return
     status.textContent = '正在加载画作…'
-    status.hidden = false
   }, 400)
   try {
     const next = asText ? await asciiPainting(work, artwork) : await takeOriginal(work, request)
     if (pending !== request) return
     reveal(next, asText, asText !== ascii, work.id)
+    const turned = index !== current
     current = index
     ascii = asText
-    describe(work)
-    status.hidden = true
+    describe(work, !automatic && turned)
+    status.textContent = ''
   } catch (error) {
     if (pending !== request) return
     render.setAttribute('aria-checked', String(ascii))
     console.error('画作加载失败', work.title, error)
     status.textContent = '加载失败，请重新切换画作。'
-    status.hidden = false
   } finally {
     clearTimeout(loading)
     if (pending === request) {
@@ -316,11 +322,10 @@ function updatePlayback() {
     pending.cancel?.()
     pending = null
   }
-  const label = playing ? '暂停轮播' : '继续轮播'
+  const label = playing ? '暂停轮播与动画' : '继续轮播与动画'
   autoplay.classList.toggle('paused', !playing)
   autoplay.title = label
   autoplay.setAttribute('aria-label', label)
-  caption.setAttribute('aria-live', playing ? 'off' : 'polite')
   playScene()
   schedule()
 }

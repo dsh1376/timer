@@ -18,9 +18,12 @@
   font-display: swap;
 }
 
+/* ---------- Tokens ---------- */
+
 :root {
   font-family: OpenMono, "Clear Han Cover", "Clear Han Serif", "Songti SC", monospace;
   color-scheme: light dark;
+  /* Colours. ascii.js reads --page as the paper of the glyph paintings. */
   --page: #f5f5f3;
   --surface: #fcfcfb;
   --card: #ffffff;
@@ -28,33 +31,32 @@
   --text: #373634;
   --muted: #6b6863;
   --accent: #000000;
+  --on-accent: var(--page);
   --rule: color-mix(in srgb, var(--accent) 16%, transparent);
+  --hover: color-mix(in srgb, var(--accent) 7%, transparent);
+  --press: color-mix(in srgb, var(--accent) 14%, transparent);
+
+  /* Text below the clock, in container units of the column. The clock sizes itself
+     from #counter's own height and width. */
+  --t-meta: clamp(13px, 3.2cqw, 17px);
+  --t-body: clamp(15px, 3.8cqw, 20px);
+  --t-title: clamp(19px, 5.4cqw, 30px);
+
+  --hit: 44px;
+  --pill: 24px;
+
+  /* Layout. Each mode below sets these. --sidebar and the painting rows are repeated in
+     artSizes() in works.js; change both together. */
+  --sidebar: clamp(min(400px, max(336px, 48vw)), 28vw + 140px, 760px);
+  --inset: clamp(20px, 4.2vw, 100px);
+  --edge: clamp(12px, 3.5dvh, 56px);
+  --gap: clamp(20px, 5dvh, 64px);
+
   background: var(--page);
   color: var(--text);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
-
-body {
-  margin: 0;
-  display: grid;
-  grid-template-columns: max(336px, min(48%, 400px), 42%) 1fr;
-  min-height: 100vh;
-  min-height: 100dvh;
-}
-
-.painting {
-  touch-action: pan-y pinch-zoom;
-  position: relative;
-  grid-column: 2;
-  overflow: hidden;
-  background: var(--surface);
-}
-
-#preview, #artwork, #artwork > * { position: absolute; inset: 0; }
-#artwork > * { background: var(--surface); }
-.scene { position: absolute; inset: 0; pointer-events: none; }
-.scene[hidden] { display: none; }
 
 @media (prefers-color-scheme: dark) {
   :root {
@@ -66,7 +68,140 @@ body {
     --muted: #a4a19b;
     --accent: #ffffff;
   }
+  /* The glyphs are drawn for light paper. Invert them, then turn the hue back. */
+  #artwork > .glyphs { filter: invert(1) hue-rotate(180deg); }
 }
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted: var(--text);
+    --rule: color-mix(in srgb, var(--accent) 50%, transparent);
+    --hover: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+}
+
+/* ---------- Base ---------- */
+
+body {
+  margin: 0;
+  display: grid;
+  min-height: 100dvh;
+}
+
+svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  fill: none;
+  display: block;
+}
+
+button {
+  display: grid;
+  place-items: center;
+  width: var(--hit);
+  height: var(--hit);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  font: inherit;
+}
+
+[hidden] { display: none; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Layout modes ----------
+   Four modes that never overlap, so their order does not matter.
+   split:        landscape wider than 480px. Counter column left, painting right.
+   split short:  split, at most 500px high. Tighter spacing.
+   stacked:      portrait narrower than 720px, or landscape at most 480px wide.
+   stacked wide: portrait at least 720px wide. Counter and caption side by side. */
+
+@media (orientation: landscape) and (min-width: 481px) {
+  body { grid-template-columns: var(--sidebar) minmax(0, 1fr); }
+  .painting { grid-area: 1 / 2; }
+  main { grid-area: 1 / 1; }
+}
+
+@media (orientation: landscape) and (min-width: 481px) and (max-height: 500px) {
+  :root {
+    --inset: clamp(16px, 3vw, 28px);
+    --edge: 2dvh;
+    --gap: 4dvh;
+  }
+  #caption .history { font-size: 14px; line-height: 1.5; margin-top: 0.3em; }
+}
+
+@media (orientation: portrait) and (max-width: 719px), (orientation: landscape) and (max-width: 480px) {
+  :root {
+    --art: 45dvh;
+    --inset: clamp(16px, 5vw, 24px);
+    --edge: 2dvh;
+    --gap: clamp(16px, 3dvh, 28px);
+  }
+  body { grid-template-rows: var(--art) minmax(0, 1fr); }
+  .painting { grid-area: 1 / 1; }
+  main { grid-area: 2 / 1; padding-right: max(var(--inset), env(safe-area-inset-right) + 10px); }
+
+  @media (max-height: 700px) {
+    :root { --art: 39dvh; }
+  }
+}
+
+@media (orientation: portrait) and (min-width: 720px) {
+  :root {
+    --inset: 5vw;
+    --edge: clamp(20px, 3dvh, 40px);
+  }
+  body { grid-template-rows: 56dvh minmax(0, 1fr); }
+  .painting { grid-area: 1 / 1; }
+  main {
+    grid-area: 2 / 1;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 5vw;
+  }
+  #counter { padding-bottom: 0; }
+  /* The caption title shares the top line with the date, the controls share the
+     bottom line with the hours. */
+  footer {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .controls { grid-row: 3; }
+}
+
+/* ---------- Painting ---------- */
+
+.painting {
+  touch-action: pan-y pinch-zoom;
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+#preview, #artwork, #artwork > * { position: absolute; inset: 0; }
+#artwork > * { background: var(--surface); }
+.scene { position: absolute; inset: 0; pointer-events: none; }
 
 .painting img, .painting canvas {
   width: 100%;
@@ -98,40 +233,58 @@ body {
 
 .ball:active { cursor: grabbing; }
 
+/* Stays rendered while empty, so screen readers announce each new message. */
+#status {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 8px;
+  width: max-content;
+  max-width: 90%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+}
+#status:empty { padding: 0; }
+
+/* ---------- Counter column ---------- */
+
 main {
-  --inset: clamp(20px, 4.2vw, 100px);
-  --edge: clamp(12px, 3.5dvh, 56px);
-  --space: clamp(8px, 2.5dvh, 36px);
-  grid-area: 1 / 1;
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-rows: minmax(0, 1fr) auto;
   padding: max(var(--edge), env(safe-area-inset-top)) var(--inset)
     max(var(--edge), env(safe-area-inset-bottom)) max(var(--inset), env(safe-area-inset-left) + 10px);
 }
 
-/* Size the digits from the space left after the caption and safe areas. */
+/* Today's date holds the top edge. The start date and the clock sit on the bottom
+   edge above the caption, so the free space collects in one band between them.
+   The digits size themselves from this box, so it needs a definite height. */
 #counter {
   container-type: size;
   min-height: 116px;
   display: grid;
-  align-content: center;
-  padding-bottom: var(--space);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  padding-bottom: var(--gap);
 }
 
-#today {
-  margin-bottom: min(2cqh, 4cqw);
-  font-size: clamp(15px, min(5.4cqw, 8cqh), 34px);
-  line-height: 1.4;
-}
-
-h1 {
-  margin: min(4cqh, 5cqw) 0 0;
-  font-size: clamp(13px, min(3.9cqw, 6.5cqh), 24px);
+#today, h1 {
+  font-size: clamp(13px, min(3.8cqw, 6cqh), 21px);
   font-weight: 400;
   line-height: 1.4;
   color: var(--muted);
+}
+
+#today { grid-row: 1; }
+
+h1 {
+  grid-row: 3;
+  margin: 0 0 min(3cqh, 4cqw);
   text-wrap: balance;
 }
+
+.clock { grid-row: 4; }
 
 .days, .remainder, .remainder div {
   display: flex;
@@ -151,25 +304,28 @@ h1 {
 .days[data-length="5"] { --day-width: 30cqw; }
 
 .days span {
-  font-size: min(var(--day-width), 51cqh, 66cqh - 40px);
+  font-size: min(var(--day-width), 54cqh, 70cqh - 40px);
   letter-spacing: -0.065em;
   margin-left: -0.055em;
+  /* Drop the empty leading above the digits so the block's top is the digits' top. */
+  text-box: trim-both cap alphabetic;
 }
 
 .remainder {
-  margin-top: min(2cqh, 4cqw);
+  margin-top: min(3cqh, 4cqw);
   gap: 7cqw;
-  font-size: clamp(14px, min(4.4cqw, 8cqh), 30px);
+  font-size: clamp(14px, min(4.2cqw, 7cqh), 26px);
   color: var(--muted);
 }
 
-.remainder div { gap: 1.8cqw; }
+.remainder div { gap: 1.6cqw; }
 .remainder span {
-  font-size: min(13cqw, 16cqh);
+  font-size: min(11cqw, 14cqh);
   letter-spacing: -0.04em;
   color: var(--title);
 }
 
+/* Wide and short: days beside the hours. */
 @container (min-width: 440px) and (min-aspect-ratio: 2/1) {
   .clock {
     display: grid;
@@ -179,21 +335,20 @@ h1 {
   }
   .days { font-size: min(6cqw, 16cqh); }
   .days span { font-size: min(var(--day-width) * 0.46, 66cqh, 90cqh - 40px); }
-  .remainder { margin: 0; gap: 3cqw; font-size: clamp(15px, 3cqw, 20px); }
+  .remainder { margin: 0; gap: 3cqw; font-size: clamp(14px, 3cqw, 20px); }
   .remainder div { gap: 0.8cqw; }
   .remainder span { font-size: min(8.5cqw, 27cqh); }
 }
 
-footer {
-  container-type: inline-size;
-  border-top: 1px solid var(--rule);
-  padding-top: var(--space);
-}
+/* ---------- Caption ---------- */
+
+footer { container-type: inline-size; }
 
 #caption {
   display: grid;
   grid-template-columns: 1fr auto;
-  align-items: center;
+  align-items: baseline;
+  column-gap: 1em;
 }
 
 #caption a, .controls, nav {
@@ -205,78 +360,49 @@ footer {
   width: fit-content;
   min-height: 40px;
   gap: 0.35em;
-  font-size: clamp(19px, min(5.6cqw, 3.5dvh), 32px);
+  font-size: var(--t-title);
   line-height: 1.25;
   color: var(--title);
   text-decoration: none;
 }
 
-#caption svg { width: 0.7em; height: 0.7em; }
-#position {
-  font-size: clamp(13px, 3cqw, 18px);
-  color: var(--muted);
-  white-space: pre;
-}
+#caption svg { width: 0.6em; height: 0.6em; color: var(--muted); }
 
-#caption p { grid-column: 1 / -1; margin: 0; }
-#caption .byline {
-  font-size: clamp(14px, 3.5cqw, 20px);
+#position, #caption .byline {
+  font-size: var(--t-meta);
   line-height: 1.5;
   color: var(--muted);
 }
+#position { white-space: pre; }
+
+#caption p { grid-column: 1 / -1; margin: 0; }
 #caption .history {
-  margin-top: 0.6em;
-  font-size: clamp(15px, 3.6cqw, 21px);
-  line-height: 1.7;
+  margin-top: 0.5em;
+  max-inline-size: 30em;
+  font-size: var(--t-body);
+  line-height: 1.6;
+  /* Reserve two lines so the clock stays still as paintings change. */
   min-height: 2lh;
   text-wrap: pretty;
 }
 
+@container (width < 330px) {
+  button { width: 40px; }
+  #caption .history { font-size: 14px; }
+}
+
+/* Reserve the longest caption at the narrowest widths. */
+@container (width < 294px) {
+  #caption .history { min-height: 3lh; }
+}
+
+/* ---------- Controls ---------- */
+
 .controls {
-  margin: var(--space) -10px 0;
+  margin: var(--gap) -10px 0;
   flex-wrap: wrap;
 }
 nav { margin-right: auto; }
-
-#status {
-  position: absolute;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  margin: 0;
-  padding: 4px 8px;
-  width: max-content;
-  max-width: 90%;
-  background: var(--accent);
-  color: var(--page);
-  font-size: 13px;
-}
-
-svg {
-  width: 20px;
-  height: 20px;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  fill: none;
-  display: block;
-}
-
-button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  color: inherit;
-  background: transparent;
-  cursor: pointer;
-  touch-action: manipulation;
-  font: inherit;
-}
-
-[hidden] { display: none; }
 
 #autoplay svg { stroke-width: 2.5; }
 #autoplay .play { fill: currentColor; stroke: none; }
@@ -286,14 +412,14 @@ button {
   grid-template-columns: 1fr 1fr;
   width: clamp(96px, 32cqw, 136px);
   padding: 0 3px;
-  border-radius: 24px;
+  border-radius: var(--pill);
   font-size: clamp(13px, 3.5cqw, 15px);
   color: var(--muted);
 }
 
 #render::before, .thumb {
   position: absolute;
-  border-radius: 20px;
+  border-radius: calc(var(--pill) - 4px);
   pointer-events: none;
 }
 
@@ -313,11 +439,11 @@ button {
 #render [data-mode] {
   position: relative;
   width: 100%;
-  line-height: 44px;
+  line-height: var(--hit);
 }
 
 #render[aria-checked="false"] [data-mode="original"],
-#render[aria-checked="true"] [data-mode="ascii"] { color: var(--page); }
+#render[aria-checked="true"] [data-mode="ascii"] { color: var(--on-accent); }
 #render[aria-checked="true"] .thumb { transform: translateX(100%); }
 
 :fullscreen .expand, :root:not(:fullscreen) .shrink,
@@ -325,15 +451,21 @@ button {
   display: none;
 }
 
-button:focus-visible, a:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+/* ---------- Interaction ---------- */
 
 @media (hover: hover) {
-  button:not(#render):hover { background: var(--card); }
+  button:not(#render):hover { background: var(--hover); }
   #render:hover { color: var(--title); }
   #caption a:hover .title { text-decoration: underline; text-underline-offset: 0.18em; }
+}
+
+/* Feedback that works with reduced motion too. */
+button:not(#render):active { background: var(--press); }
+
+@media (forced-colors: active) {
+  .thumb { forced-color-adjust: none; background: Highlight; }
+  #render[aria-checked="false"] [data-mode="original"],
+  #render[aria-checked="true"] [data-mode="ascii"] { forced-color-adjust: none; color: HighlightText; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -353,67 +485,5 @@ button:focus-visible, a:focus-visible {
         1.0831, 1.0548, 1.0265, 1.006, 0.9949, 0.9911, 0.9919, 0.9944, 0.9972, 0.9992,
         1.0004, 1.0008, 1.0008, 1.0006, 1.0003, 1.0001, 1, 1);
     }
-  }
-}
-
-@container (max-width: 330px) {
-  button { width: 40px; }
-}
-
-@container (width < 315px) {
-  #caption .history { font-size: 14px; }
-}
-
-/* Reserve the longest caption so the clock stays still as paintings change. */
-@container (width < 294px) {
-  #caption .history { min-height: 3lh; }
-}
-
-@media (orientation: portrait), (max-width: 480px) {
-  body {
-    grid-template-columns: 100%;
-    grid-template-rows: 45dvh 1fr;
-  }
-  .painting { grid-column: 1; }
-  main {
-    --inset: clamp(12px, 14vw - 32px, 6vw);
-    --edge: 1.8dvh;
-    --space: 1.3dvh;
-    grid-area: 2 / 1;
-    padding-top: var(--edge);
-    padding-right: max(var(--inset), env(safe-area-inset-right) + 10px);
-  }
-
-  @media (max-height: 700px) {
-    body { grid-template-rows: 39dvh 1fr; }
-  }
-}
-
-@media (orientation: portrait) and (min-width: 720px) {
-  body { grid-template-rows: 56dvh 1fr; }
-  main {
-    --inset: 4vw;
-    --space: 2dvh;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto;
-    gap: 6vw;
-  }
-  #counter { padding-bottom: 0; }
-  footer { align-self: center; border: 0; padding: 0; }
-}
-
-@media (orientation: landscape) and (max-width: 980px) {
-  main { --inset: min(3vw, 20px); }
-}
-
-@media (max-height: 700px) {
-  #caption a { font-size: 18px; }
-  #caption .history { font-size: 14px; line-height: 1.55; margin-top: 0.35em; }
-}
-
-@media (orientation: landscape) and (max-height: 500px) {
-  main {
-    --edge: 2dvh;
-    --space: 1.5dvh;
   }
 }

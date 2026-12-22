@@ -66,7 +66,7 @@ function bounce(now) {
 function sync() {
   cancelAnimationFrame(animation)
   const label = ball.hidden ? '显示皮球' : '收起皮球'
-  motion.title = label
+  motion.title = `${label}，可拖动抛出`
   motion.setAttribute('aria-label', label)
   if (reduced.matches || drag || document.hidden || ball.hidden) {
     // A stopped ball must not stay squashed.

@@ -103,7 +103,8 @@ function artSizes(aspect) {
     + `(orientation: portrait) and (max-height: 700px) max(100vw, ${(aspect * 39).toFixed(2)}dvh), `
     + `(orientation: portrait) max(100vw, ${(aspect * 45).toFixed(2)}dvh), `
     + `(max-width: 480px) 100vw, `
-    + `max(calc(100vw - max(336px, min(48vw, 400px), 42vw)), ${tall}dvh)`
+    // The counter column, --sidebar in style.css.
+    + `max(calc(100vw - clamp(min(400px, max(336px, 48vw)), 28vw + 140px, 760px)), ${tall}dvh)`
 }
 
 if (typeof module !== 'undefined') module.exports = { works, artSizes }

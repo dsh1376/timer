@@ -35,7 +35,7 @@ let html = inline(read('index.html'), '<link rel="stylesheet" href="./style.css"
 const scripts = [...html.matchAll(/<script defer src="\.\/([\w-]+\.js)"><\/script>/g)]
 if (!scripts.length) throw new Error('Missing scripts in site/index.html')
 // The cover preview is tiny and inline. Character samples (including the cover's)
-// stay as separate files and load only when the pixel mode needs them.
+// stay as separate files and load only when ASCII mode needs them.
 const code = scripts.map(([, name]) => name === 'samples.js'
   ? `const previews = ${JSON.stringify({ [cover.id]: previews[cover.id] })}\nconst samples = {}`
   : read(name)).join('\n</script>\n<script>\n')

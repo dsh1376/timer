@@ -1,49 +1,125 @@
-// The pixel painting: the original averaged down to one solid colour per square cell,
-// laid on a paper ground. The file and its globals keep the ascii prefix of the earlier
-// character mode; scene.js and gallery.js read them under these names.
-// The paper is the page background, read from the stylesheet's --page, so it follows
-// the light or dark scheme. asciiReadGround refreshes it when the scheme changes.
+// Font glyphs must stay inside the OpenMono subset. Digits are left out, so the
+// painting never reads as numbers beside the timer. Roughly light to dark; the atlas
+// sorts them by measured ink.
+const asciiRamp = '.:;!iI+=ctvxozCSanAO%MW#@'
+// Marks the subset lacks, drawn as strokes. * is kept for the plum petals.
+const asciiStrokes = '-/|\\_\'^"'
+// The glyphs are always laid out for light paper. In the dark scheme the stylesheet
+// inverts the glyph frame (invert, then rotate hue back), so the paper here is the
+// inverse of --page and lands on --page after the filter. asciiReadGround refreshes
+// both values when the scheme changes.
 let asciiGround = '#f5f5f3'
+let asciiDark = false
 function asciiReadGround() {
-  asciiGround = getComputedStyle(document.documentElement).getPropertyValue('--page').trim() || asciiGround
+  const page = getComputedStyle(document.documentElement).getPropertyValue('--page').trim()
+  asciiDark = matchMedia('(prefers-color-scheme: dark)').matches
+  const rgb = /^#[0-9a-f]{6}$/i.test(page) ? page.slice(1).match(/../g).map(h => parseInt(h, 16)) : null
+  if (!rgb) return
+  asciiGround = '#' + rgb.map(v => (asciiDark ? 255 - v : v).toString(16).padStart(2, '0')).join('')
 }
 asciiReadGround()
 const asciiPaperReady = 0.78
 
-// About 5 CSS pixels per cell.
-const asciiColumn = 5
+const asciiColumn = 8
 function asciiCellFor(width) {
-  return { width, height: width, size: width }
+  const size = Math.round(width * 1.25)
+  return { width, height: Math.round(width * 1.75), size, font: `${size}px OpenMono, monospace` }
 }
 
-// Pixel shapes the animation layer draws inside one cell: rectangles as [x, y, width,
-// height] in units of the cell side, from the cell's top left. Any other name fills
-// the whole cell.
+// Line segments in units of the font size, centred on the cell. The cell reaches
+// 0.4 across and 0.7 down from its centre.
 const asciiMarks = {
-  '.': [[0.3, 0.3, 0.4, 0.4]],
-  ':': [[0.3, 0.3, 0.4, 0.4]],
-  "'": [[0.3, 0, 0.4, 0.4]],
-  '-': [[0, 0.3, 1, 0.4]],
-  '_': [[0, 0.6, 1, 0.4]],
-  '|': [[0.3, 0, 0.4, 1]],
-  '/': [[0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5]],
-  '\\': [[0, 0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]],
-  '*': [[0.3, 0, 0.4, 1], [0, 0.3, 1, 0.4]],
-  'o': [[0, 0, 1, 0.3], [0, 0.7, 1, 0.3], [0, 0.3, 0.3, 0.4], [0.7, 0.3, 0.3, 0.4]],
+  '-': [[-0.27, 0, 0.27, 0]],
+  '|': [[0, -0.36, 0, 0.36]],
+  '/': [[-0.27, 0.36, 0.27, -0.36]],
+  '\\': [[-0.27, -0.36, 0.27, 0.36]],
+  '_': [[-0.3, 0.56, 0.3, 0.56]],
+  "'": [[0, -0.6, 0, -0.34]],
+  '^': [[-0.22, -0.3, 0, -0.58], [0, -0.58, 0.22, -0.3]],
+  '"': [[-0.13, -0.6, -0.13, -0.36], [0.13, -0.6, 0.13, -0.36]],
+  '*': [[0, -0.22, 0, 0.22], [-0.19, -0.11, 0.19, 0.11], [-0.19, 0.11, 0.19, -0.11]],
 }
-const asciiBlock = [[0, 0, 1, 1]]
 
-// Fill one mark centred on (x, y) with the context's fill style. size is the cell side.
+// Draw one glyph centred on (x, y) with the context's fill and stroke style.
 function asciiGlyph(c, char, x, y, size) {
-  const left = x - size / 2
-  const top = y - size / 2
-  for (const [mx, my, mw, mh] of asciiMarks[char] ?? asciiBlock) {
-    c.fillRect(left + mx * size, top + my * size, mw * size, mh * size)
+  const segments = asciiMarks[char]
+  if (!segments) return c.fillText(char, x, y)
+  c.save()
+  c.lineWidth = size * 0.09
+  c.lineCap = 'round'
+  c.beginPath()
+  for (const [x0, y0, x1, y1] of segments) {
+    c.moveTo(x + x0 * size, y + y0 * size)
+    c.lineTo(x + x1 * size, y + y1 * size)
+  }
+  c.stroke()
+  c.restore()
+}
+
+// Atlases by cell size and font state. Paintings on the same screen share one.
+const asciiAtlases = new Map()
+function asciiAtlas(cell) {
+  const key = [cell.width, cell.height, cell.font, document.fonts.check(cell.font, asciiRamp)].join()
+  let atlas = asciiAtlases.get(key)
+  if (!atlas) {
+    // Keep only the newest few, so resizing a window does not pile them up.
+    if (asciiAtlases.size >= 4) asciiAtlases.delete(asciiAtlases.keys().next().value)
+    asciiAtlases.set(key, atlas = asciiRasterAtlas(cell))
+  }
+  return atlas
+}
+
+// Each cell is matched by shape, not only by ink: it is split into asciiShape regions,
+// 2 across and 3 down, and every glyph is measured in the same regions.
+const asciiShape = [2, 3]
+
+// Rasterize every glyph once in white and measure its ink per region. shapes holds one
+// vector per glyph, each region scaled by the most any glyph puts there, so the
+// darkest possible region scores 1. ramp lists the font glyphs from least to most ink.
+function asciiRasterAtlas(cell) {
+  const { width: w, height: h, size, font } = cell
+  const chars = ' ' + asciiRamp + asciiStrokes + '*'
+  const atlas = document.createElement('canvas')
+  atlas.width = w * chars.length
+  atlas.height = h
+  const c = atlas.getContext('2d', { willReadFrequently: true })
+  c.fillStyle = c.strokeStyle = 'white'
+  c.font = font
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  ;[...chars].forEach((char, i) => asciiGlyph(c, char, (i + 0.5) * w, h / 2, size))
+  const { data } = c.getImageData(0, 0, atlas.width, h)
+  const [across, down] = asciiShape
+  const regions = across * down
+  // The * mark is drawn by the plum scene only, so it is not offered to the matcher.
+  const picks = chars.length - 1
+  const shapes = new Float32Array(picks * regions)
+  for (let k = 0; k < picks; k++) {
+    for (let y = 0; y < h; y++) {
+      const region = Math.min(down - 1, Math.floor(y * down / h)) * across
+      for (let x = 0; x < w; x++) {
+        shapes[k * regions + region + Math.min(across - 1, Math.floor(x * across / w))] += data[(y * atlas.width + k * w + x) * 4 + 3]
+      }
+    }
+  }
+  const ink = Array.from({ length: picks }, (_, k) => shapes.subarray(k * regions, (k + 1) * regions).reduce((a, b) => a + b))
+  for (let r = 0; r < regions; r++) {
+    let top = 1
+    for (let k = 0; k < picks; k++) top = Math.max(top, shapes[k * regions + r])
+    for (let k = 0; k < picks; k++) shapes[k * regions + r] /= top
+  }
+  const order = [...asciiRamp].sort((a, b) => ink[chars.indexOf(a)] - ink[chars.indexOf(b)])
+  return {
+    atlas,
+    slot: new Map([...chars].map((char, i) => [char, i])),
+    codes: Uint8Array.from([...chars].slice(0, picks), char => char.charCodeAt(0)),
+    shapes,
+    ramp: order.join(''),
   }
 }
 
 // One decoded sample per painting. The next slide prefetches its sample while the
-// current one is on screen, so a turn only pays for the pixel grid.
+// current one is on screen, so a turn only pays for the glyph grid.
 const asciiSamples = new Map()
 function asciiSample(work) {
   let pending = asciiSamples.get(work.id)
@@ -62,7 +138,7 @@ function asciiSample(work) {
   return pending
 }
 
-// The pipeline below turns one sample into a pixel grid. Each stage reads and writes
+// The pipeline below turns one sample into a glyph grid. Each stage reads and writes
 // flat per-cell arrays in row order; grid holds { columns, rows, count, w, h }, with w × h
 // the cell size in device pixels.
 const asciiUnit = n => Math.max(0, Math.min(1, n))
@@ -78,14 +154,17 @@ function asciiSampleGrid(sample, { columns, rows }) {
   return probeCtx.getImageData(0, 0, columns, rows).data
 }
 
-// Darkness per cell, 0 for paper and 1 for black. Levels stretch the light ground of
+// Ink amount per cell, 0 for paper and 1 for solid. Levels stretch the light ground of
 // the original down to its darkest 1%, then local contrast compresses the broad light
 // and amplifies brushwork, so bright skies and dark trees both keep texture.
-function asciiToneMap(colors, { columns, rows, count, w, h }, reservePaper) {
+// With invert, ink follows brightness instead, for glyphs that the dark scheme shows
+// light on dark.
+function asciiToneMap(colors, { columns, rows, count, w, h }, reservePaper, invert) {
   const light = new Uint8Array(count)
   const histogram = new Uint32Array(256)
   for (let i = 0; i < count; i++) {
-    light[i] = colors[4 * i] * 0.213 + colors[4 * i + 1] * 0.715 + colors[4 * i + 2] * 0.072
+    const value = colors[4 * i] * 0.213 + colors[4 * i + 1] * 0.715 + colors[4 * i + 2] * 0.072
+    light[i] = invert ? 255 - value : value
     histogram[light[i]]++
   }
   const level = share => {
@@ -94,7 +173,7 @@ function asciiToneMap(colors, { columns, rows, count, w, h }, reservePaper) {
     return value
   }
   const low = level(0.01)
-  const high = level(reservePaper ? 0.9 : 0.99)
+  const high = level(reservePaper ? 0.5 : 0.99)
   const flat = new Float32Array(count)
   for (let i = 0; i < count; i++) {
     const t = (light[i] - low) / Math.max(high - low, 1)
@@ -164,53 +243,101 @@ function asciiEdgeField(tone, { columns, rows, count, w, h }) {
 // Each mark names the edge direction and the two neighbours across it.
 const asciiAcross = { '-': [0, 1], '/': [1, 1], '|': [1, 0], '\\': [1, -1] }
 
-// The share of cells, darkest first, that the animation layer treats as shade.
-const asciiShadeShare = 0.1
+// Within a cell, lighten each region relative to the cell's darkest one, so an edge
+// that crosses the cell comes out as a clean / \ _ or ' instead of a mid-tone glyph.
+const asciiCrisp = 1.8
 
-// Label every cell for the animation layer, which reads the labels as letters: a contour
-// mark - / | \ on the ridge of each strong edge, '@' for the darkest cells
-// (cell.shadowGlyphs), and '#' for any other cell. Every cell is filled, even the
-// paper of a print, so the page shows through only while the painting appears or its
-// cells scatter; no cell is ' '. amount is the cell's darkness, for its colour. delay
-// orders the reveal: contours and dark cells surface first, highlights last.
-function asciiLabelCells(tone, { soft, edges, angles, edgeFloor }, { columns, rows, count }) {
-  const letters = new Uint8Array(count).fill(35)
+// Cells whose regions differ by less than this are flat tone.
+const asciiFlat = 0.45
+
+// One char code per cell, in three passes:
+// 1. The ridge of each strong edge in the cell-sized tone map takes a contour mark, so
+//    outlines stay one glyph wide and line art keeps its strokes.
+// 2. A flat cell takes a glyph from the ink ramp; the tall cells would otherwise
+//    favour tall glyphs.
+// 3. Any other cell has an edge inside it and takes the glyph whose regional ink lies
+//    nearest its own, found in a table of quantized shapes so each distinct shape is
+//    searched once.
+// amount is the cell's ink, for its colour. delay orders the reveal: contours and dark
+// strokes surface first, highlights last.
+function asciiMatchGlyphs(shade, { soft, edges, angles, edgeFloor }, { columns, rows, count }, { codes, shapes, ramp }, reservePaper) {
+  const tones = ' ' + ramp
+  const [across, down] = asciiShape
+  const regions = across * down
+  const fineColumns = columns * across
+  const letters = new Uint8Array(count)
   const amounts = new Float64Array(count)
   const delay = new Float32Array(count)
-  const histogram = new Uint32Array(256)
+  const levels = 8
+  const found = new Int16Array(levels ** regions).fill(-1)
+  const v = new Float32Array(regions)
+  const threshold = reservePaper ? 0.15 : 0
   const strength = (col, row) => col < 0 || row < 0 || col >= columns || row >= rows ? 0 : edges[row * columns + col]
   for (let i = 0; i < count; i++) {
-    const amount = tone[i]
-    amounts[i] = amount
-    histogram[Math.round(amount * 255)]++
     const col = i % columns
     const row = (i - col) / columns
     const a = angles[i]
     const mark = a < 22.5 || a >= 157.5 ? '-' : a < 67.5 ? '/' : a < 112.5 ? '|' : '\\'
     const [dx, dy] = asciiAcross[mark]
-    const ridge = edges[i] >= edgeFloor
-      && edges[i] >= strength(col + dx, row + dy) && edges[i] > strength(col - dx, row - dy)
-    if (ridge) letters[i] = mark.charCodeAt(0)
-    delay[i] = ridge ? 0.07 : 0.07 + 0.38 * (1 - amount)
-  }
-  let shade = 255
-  for (let seen = histogram[255]; shade > 0 && seen < count * asciiShadeShare; seen += histogram[--shade]);
-  for (let i = 0; i < count; i++) {
-    if (letters[i] === 35 && amounts[i] * 255 >= shade - 0.5) letters[i] = 64
+    if (edges[i] >= edgeFloor && soft[i] > threshold / 2
+      && edges[i] >= strength(col + dx, row + dy) && edges[i] > strength(col - dx, row - dy)) {
+      letters[i] = mark.charCodeAt(0)
+      amounts[i] = Math.max(soft[i], 0.45)
+      delay[i] = 0.07
+      continue
+    }
+    let top = 0
+    let sum = 0
+    let low = 1
+    for (let r = 0; r < regions; r++) {
+      let value = shade[(row * down + Math.floor(r / across)) * fineColumns + col * across + r % across]
+      // Paper-reserving prints keep their light ground blank.
+      if (reservePaper) value = asciiUnit((value - 0.15) / 0.85)
+      v[r] = value
+      sum += value
+      top = Math.max(top, value)
+      low = Math.min(low, value)
+    }
+    const amount = sum / regions
+    amounts[i] = amount
+    delay[i] = Math.max(0, 0.07 + 0.38 * (1 - amount) - 0.25 * (top - low))
+    if (top - low < asciiFlat) {
+      letters[i] = tones.charCodeAt(Math.round(amount ** 1.2 * (tones.length - 1)))
+      continue
+    }
+    let key = 0
+    for (let r = 0; r < regions; r++) {
+      if (top > 0) v[r] = top * (v[r] / top) ** asciiCrisp
+      key = key * levels + Math.min(levels - 1, Math.floor(v[r] * levels))
+    }
+    let best = found[key]
+    if (best < 0) {
+      let nearest = Infinity
+      for (let k = 0; k < codes.length; k++) {
+        let distance = 0
+        for (let r = 0; r < regions; r++) {
+          const d = shapes[k * regions + r] - v[r]
+          distance += d * d
+        }
+        if (distance < nearest) {
+          nearest = distance
+          best = k
+        }
+      }
+      found[key] = best
+    }
+    letters[i] = codes[best]
   }
   return { letters, amounts, delay }
 }
 
-// How far a cell's luminance follows the stretched tone map rather than the original.
-const asciiStretch = 0.6
-
-// Colour per cell into an RGBA buffer: the cell's own hue with its HSV saturation pushed
-// toward full (grey stays grey), and its luminance mixed from its stretched darkness and
-// the original, so light and dark separate further without recolouring the painting. A
-// saturated colour keeps full value, so deep blues and reds do not turn black. Alpha is
+// Glyph colour per cell into an RGBA buffer: the cell's own hue with its HSV
+// saturation pushed toward full (grey stays grey), and its luminance set by the cell's
+// ink. Light cells stay pale so highlights read as paper; dense cells go dark, but a
+// saturated colour keeps full value so deep blues and reds do not turn black. Alpha is
 // left for the reveal.
 function asciiTintCells(data, colors, amounts, reservePaper) {
-  const boost = reservePaper ? 1.5 : 1.7
+  const boost = reservePaper ? 2.5 : 4
   for (let i = 0; i < amounts.length; i++) {
     const r = colors[4 * i]
     const g = colors[4 * i + 1]
@@ -224,9 +351,8 @@ function asciiTintCells(data, colors, amounts, reservePaper) {
     const pg = pure(g)
     const pb = pure(b)
     const light = pr * 0.213 + pg * 0.715 + pb * 0.072
-    const original = 1 - (r * 0.213 + g * 0.715 + b * 0.072) / 242
-    const goal = 0.93 - 0.85 * (asciiStretch * amounts[i] + (1 - asciiStretch) * asciiUnit(original))
-    const value = 255 * Math.min(1, goal / light)
+    const goal = reservePaper ? 0.5 - 0.36 * amounts[i] : 0.62 - 0.44 * amounts[i]
+    const value = 235 * Math.min(1, goal / light)
     data[4 * i] = pr * value
     data[4 * i + 1] = pg * value
     data[4 * i + 2] = pb * value
@@ -234,35 +360,34 @@ function asciiTintCells(data, colors, amounts, reservePaper) {
   return data
 }
 
-// The shared cell mask: every cell as a white square whose edges snap to device
-// pixels, so neighbours meet without seams or overlaps. The animation layer reuses it.
-function asciiRasterInk({ columns, rows, count }, width, height) {
+// The shared glyph mask: every glyph copied once from the atlas in white, snapped to
+// device pixels. The animation layer reuses it.
+function asciiRasterInk(letters, { atlas, slot }, { columns, rows, count, w, h }, width, height) {
   const dx = width / columns
   const dy = height / rows
   const ink = document.createElement('canvas')
   ink.width = width
   ink.height = height
   const inkCtx = ink.getContext('2d')
-  inkCtx.fillStyle = 'white'
+  inkCtx.imageSmoothingEnabled = false
   for (let i = 0; i < count; i++) {
-    const col = i % columns
-    const row = (i - col) / columns
-    const x = Math.round(col * dx)
-    const y = Math.round(row * dy)
-    inkCtx.fillRect(x, y, Math.round((col + 1) * dx) - x, Math.round((row + 1) * dy) - y)
+    if (letters[i] === 32) continue
+    const x = Math.round((i % columns + 0.5) * dx - w / 2)
+    const y = Math.round((Math.floor(i / columns) + 0.5) * dy - h / 2)
+    inkCtx.drawImage(atlas, slot.get(String.fromCharCode(letters[i])) * w, 0, w, h, x, y, w, h)
   }
   return ink
 }
 
-// Cell opacity at a point of its own fade, 0 to 1. Ink soaks into paper like a
+// Glyph opacity at a point of its own fade, 0 to 1. Ink soaks into paper like a
 // critically damped spring: a soft start, a quick rise, and a slow landing that never
 // passes full strength. Divide by the end value so the fade still ends at exactly 1.
 const asciiSoakRate = 0.8
 const asciiSoakEnd = springSettle(1, asciiSoakRate, 1)
 const asciiSoak = s => s <= 0 ? 0 : s >= 1 ? 1 : springSettle(s, asciiSoakRate, 1) / asciiSoakEnd
 
-// Draw the grid at a reveal progress from 0 (empty) to 1 (fully drawn). The cells appear
-// one by one. The paper fades in as one sheet and covers the original by
+// Draw the grid at a reveal progress from 0 (empty) to 1 (fully drawn). The ink appears
+// stroke by stroke. The paper fades in as one sheet and covers the original by
 // asciiPaperReady. A pure function of progress, so a reversed switch retraces it.
 function asciiMakeSurface(ctx, ink, tint, delay, width, height) {
   const palette = document.createElement('canvas')
@@ -298,7 +423,7 @@ function asciiMakeSurface(ctx, ink, tint, delay, width, height) {
 
 // The canvas carries the grid that scene.js and gallery.js read: columns, rows, colors,
 // letters, ink, tint, surface(progress), version, redraw, and cell { width, height, size,
-// shadowGlyphs }.
+// font, shadowGlyphs }. It fires 'redraw' after the web font arrives.
 async function asciiPainting(work, container) {
   const sample = await asciiSample(work)
 
@@ -313,28 +438,39 @@ async function asciiPainting(work, container) {
 
   function draw() {
     const available = Math.max(container.clientWidth, container.clientHeight / ratio)
-    // Match the display independently of the grid so CSS does not stretch every cell.
+    // Match the display independently of the grid so CSS does not stretch every glyph.
     const width = Math.max(1, Math.min(3840, Math.round(available * devicePixelRatio)))
     const height = Math.max(1, Math.round(width * ratio))
     const target = Math.max(64, Math.round(available / asciiColumn))
-    const columns = Math.max(1, Math.min(sample.width, Math.floor(width / 4), target))
-    const key = [columns, width, asciiGround].join()
+    const columns = Math.max(1, Math.min(sample.width, Math.floor(width / 6), target))
+    const cell = asciiCellFor(Math.round(width / columns))
+    const fontReady = document.fonts.check(cell.font, asciiRamp)
+    const key = [columns, width, fontReady, asciiGround].join()
     if (key === lastKey) return
     lastKey = key
-    const cell = asciiCellFor(Math.round(width / columns))
-    const rows = Math.max(1, Math.round(height / cell.height))
-    const grid = { columns, rows, count: columns * rows, w: cell.width, h: cell.height }
+    const { width: w, height: h } = cell
+    const rows = Math.max(1, Math.round(height / h))
+    const grid = { columns, rows, count: columns * rows, w, h }
 
+    const [across, down] = asciiShape
+    const fine = { columns: columns * across, rows: rows * down, count: grid.count * across * down, w: w / across, h: h / down }
+
+    // Prints keep their paper blank in both schemes; the dark scheme shows their ink light.
+    const invert = asciiDark && !work.reservePaper
     const colors = asciiSampleGrid(sample, grid)
-    const tone = asciiToneMap(colors, grid, work.reservePaper)
-    const field = asciiEdgeField(tone, grid)
-    const { letters, amounts, delay } = asciiLabelCells(tone, field, grid)
+    const field = asciiEdgeField(asciiToneMap(colors, grid, work.reservePaper, invert), grid)
+    const shade = asciiToneMap(asciiSampleGrid(sample, fine), fine, work.reservePaper, invert)
+    const atlas = asciiAtlas(cell)
+    const { letters, amounts, delay } = asciiMatchGlyphs(shade, field, grid, atlas, work.reservePaper)
     const tint = new ImageData(columns, rows)
     asciiTintCells(tint.data, colors, amounts, work.reservePaper)
+    // Keep shadow effects visible even when a small grid has few solid marks. Shape
+    // matching spreads dark cells over more glyphs, so take the darkest four.
+    const shadowGlyphs = new Set([...atlas.ramp.slice(-4)].map(char => char.charCodeAt(0)))
 
     canvas.width = width
     canvas.height = height
-    const ink = asciiRasterInk(grid, width, height)
+    const ink = asciiRasterInk(letters, atlas, grid, width, height)
     const reveal = asciiMakeSurface(ctx, ink, tint, delay, width, height)
     // A redraw keeps the reveal where the running switch left it.
     function surface(next) {
@@ -345,11 +481,19 @@ async function asciiPainting(work, container) {
 
     Object.assign(canvas, {
       columns, rows, colors, letters, ink, tint: tint.data, surface, version: canvas.version + 1,
-      cell: { width: width / columns, height: height / rows, size: width / columns, shadowGlyphs: new Set([64]) },
+      cell: { ...cell, width: width / columns, height: height / rows, shadowGlyphs },
     })
   }
 
   canvas.redraw = draw
   draw()
+  const font = asciiCellFor(asciiColumn).font
+  if (!document.fonts.check(font, asciiRamp)) {
+    // The animation layer rebuilds its glyph overlays when it hears this event.
+    document.fonts.load(font, asciiRamp).then(() => {
+      draw()
+      canvas.dispatchEvent(new Event('redraw'))
+    }).catch(error => console.warn('使用系统等宽字体', error))
+  }
   return canvas
 }
